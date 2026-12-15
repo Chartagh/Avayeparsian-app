@@ -1,8 +1,8 @@
 {
-  "name": "avaye-parsian-tauri",
-  "version": "0.5.1",
+  "name": "avaye-parsian-app",
+  "version": "0.5.2",
   "private": true,
-  "description": "نسخه دسکتاپ Rust و Tauri سامانه مدیریت آموزشگاه موسیقی و فروشگاه ساز امیری (آوای پارسیان)",
+  "description": "سامانه جامع مدیریت آموزشگاه موسیقی و فروشگاه ساز امیری (آوای پارسیان)",
   "scripts": {
     "tauri": "tauri"
   }

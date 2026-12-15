@@ -1,6 +1,6 @@
 // app.js - رابط کاربری گلسمورفیسم، فونت ایران‌سنس، آیکون‌های لوسید و منوی همبرگری
 (function () {
-  const APP_VERSION = "v0.5.1-tauri";
+  const APP_VERSION = "v0.5.2";
   let currentUser = null;
   let settings = {};
   let currentTab = "dash";
@@ -300,7 +300,7 @@
 
   // وضعیت نسخه دسکتاپ و موبایل (فقط در صفحه ورود)
   window.installPC = function () {
-    toast("شما در حال استفاده از نسخه بومی دسکتاپ (Rust + Tauri) هستید.");
+    toast("نسخه اختصاصی دسکتاپ آوای پارسیان هم‌اکنون فعال و متصل است.");
   };
 
   window.installMobile = function () {
@@ -604,8 +604,8 @@
             <div class="install-left">
               <div class="install-icon-box">${icon("monitor", "lucide-lg")}</div>
               <div>
-                <div class="install-title">نسخه بومی کامپیوتر</div>
-                <div class="install-sub">فعال (Rust + Tauri · SQLite)</div>
+                <div class="install-title">نسخه اختصاصی کامپیوتر</div>
+                <div class="install-sub">فعال و متصل به amirimusic.ir</div>
               </div>
             </div>
             ${icon("check-circle", "icon-neon")}
@@ -2226,7 +2226,7 @@
           </div>
           <div style="display:flex; flex-direction:column; gap:12px;">
             <div style="padding:12px; background:var(--glass-bg-subtle); border-radius:var(--radius-md); font-size:13px;">
-              وضعیت اتصال: <b>${Store.isServer() ? "متصل به پایگاه داده بومی SQLite (Rust + Tauri)" : "حالت محلی"}</b>
+              وضعیت اتصال: <b>${Store.isServer() ? "متصل به دیتابیس آنلاین سایت (amirimusic.ir)" : "عدم اتصال"}</b>
             </div>
             <button class="btn btn-primary" onclick="downloadBackup()">${icon("download")} دریافت نسخه پشتیبان (JSON)</button>
             <div>

@@ -75,5 +75,5 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             TAG="${{ github.event.inputs.tag }}"
           fi
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Avaye Parsian $TAG (Rust + Tauri)" --notes "نسخه دسکتاپ ویندوز (.exe) و اندروید (.apk) سامانه آوای پارسیان"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Avaye Parsian $TAG" --notes "نسخه اختصاصی ویندوز (.exe) و اندروید (.apk) سامانه جامع آوای پارسیان — متصل و همگام با amirimusic.ir"
           gh release upload "$TAG" AvayeParsian-android.apk --clobber

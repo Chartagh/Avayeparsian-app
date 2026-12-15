@@ -2,14 +2,13 @@ pub mod commands;
 pub mod db;
 pub mod jalali;
 pub mod models;
+pub mod remote;
 pub mod seed;
 pub mod service;
 
 use tauri::Manager;
 
-use crate::db::init_db;
-use crate::seed::seed_initial_data;
-use crate::service::AppService;
+use crate::remote::RemoteApi;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,10 +18,7 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::path::PathBuf::from("data"));
-            let db_path = app_dir.join("app.db");
-            let conn = init_db(&db_path).expect("failed to initialize SQLite database");
-            seed_initial_data(&conn).expect("failed to seed initial data");
-            app.manage(AppService::new(conn));
+            app.manage(RemoteApi::new(app_dir));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -47,5 +43,5 @@ pub fn run() {
             commands::cmd_col_delete,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Avaye Parsian Tauri application");
+        .expect("error while running Avaye Parsian application");
 }

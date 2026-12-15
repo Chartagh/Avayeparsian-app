@@ -1,4 +1,4 @@
-// store.js - لایه ذخیره‌سازی و ارتباط با هسته Rust + Tauri (یا حالت مرورگر)
+// store.js - لایه ارتباط یکپارچه با سرور مرکزی گالری و آموزشگاه موسیقی امیری (amirimusic.ir)
 const Store = (() => {
   const STORAGE_KEY = "amiri_music_db_v3";
   const USER_KEY = "amiri_music_user";
@@ -88,7 +88,7 @@ const Store = (() => {
       }
     }
 
-    return { ok: false, error: "هسته بومی Tauri در دسترس نیست." };
+    return { ok: false, error: "ارتباط با سرویس مرکزی برقرار نشد." };
   }
 
   async function logout() {
@@ -106,7 +106,7 @@ const Store = (() => {
     const activeB = getActiveBranch();
 
     if (!hasTauri()) {
-      throw new Error("هسته بومی Tauri در دسترس نیست.");
+      throw new Error("ارتباط با سرویس مرکزی برقرار نشد.");
     }
 
     try {
@@ -215,7 +215,7 @@ const Store = (() => {
         const me = await tauriInvoke("cmd_me");
         if (me && me.user) {
           saveSessionUser(me.user);
-          settings = me.settings || getLocalSettings();
+          settings = await tauriInvoke("cmd_get_settings").catch(() => me.settings || getLocalSettings());
         }
       } catch (e) {
         saveSessionUser(null);
