@@ -1,6 +1,6 @@
 // app.js - رابط کاربری گلسمورفیسم، فونت ایران‌سنس، آیکون‌های لوسید و منوی همبرگری
 (function () {
-  const APP_VERSION = "v0.5.2";
+  const APP_VERSION = "v0.5.3";
   let currentUser = null;
   let settings = {};
   let currentTab = "dash";

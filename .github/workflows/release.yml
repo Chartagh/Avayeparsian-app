@@ -9,7 +9,7 @@ on:
       tag:
         description: 'Release tag'
         required: true
-        default: 'v0.5.1'
+        default: 'v0.5.3'
 
 permissions:
   contents: write
@@ -50,21 +50,90 @@ jobs:
       - name: Install Tauri CLI
         run: npm install @tauri-apps/cli@2 --no-save
 
-      - name: Initialize and Build Android APK
+      - name: Initialize Android project and fix Safe Area / Insets
         run: |
           npx tauri android init --ci
-          npx tauri android build --apk --target aarch64 armv7 --ci
+          MAIN_ACT=$(find src-tauri/gen/android -name MainActivity.kt | head -n 1)
+          echo "Patching $MAIN_ACT"
+          PKG_LINE=$(grep '^package ' "$MAIN_ACT" | head -n 1)
+          cat > "$MAIN_ACT" << 'EOF'
+          __PKG_LINE__
+
+          import android.graphics.Color
+          import android.os.Bundle
+          import android.view.View
+          import androidx.core.view.ViewCompat
+          import androidx.core.view.WindowCompat
+          import androidx.core.view.WindowInsetsCompat
+          import androidx.core.view.WindowInsetsControllerCompat
+
+          class MainActivity : TauriActivity() {
+            override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+
+              WindowCompat.setDecorFitsSystemWindows(window, true)
+              val controller = WindowInsetsControllerCompat(window, window.decorView)
+              controller.isAppearanceLightStatusBars = true
+              controller.isAppearanceLightNavigationBars = true
+
+              val contentView = findViewById<View>(android.R.id.content)
+              contentView.setBackgroundColor(Color.parseColor("#F3F6FB"))
+
+              ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
+                val bars = insets.getInsets(
+                  WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+              }
+              ViewCompat.requestApplyInsets(contentView)
+            }
+          }
+          EOF
+          sed -i "s|__PKG_LINE__|$PKG_LINE|g" "$MAIN_ACT"
+
+          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            sed -i 's/android:usesCleartextTraffic="true"/android:usesCleartextTraffic="false"/g' "$MANIFEST"
+            if ! grep -q 'usesCleartextTraffic' "$MANIFEST"; then
+              sed -i 's/<application /<application android:usesCleartextTraffic="false" android:allowBackup="false" /' "$MANIFEST"
+            fi
+          fi
+
+      - name: Build Android APK
+        run: npx tauri android build --apk --target aarch64 armv7 --ci
 
       - name: Sign Android APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           UNSIGNED=$(find src-tauri/gen/android -name "*unsigned.apk" | head -n 1)
           echo "Found unsigned APK: $UNSIGNED"
           test -n "$UNSIGNED"
-          keytool -genkeypair -v -keystore release.keystore -alias avaye -keyalg RSA -keysize 2048 -validity 10000 -storepass avaye1234 -keypass avaye1234 -dname "CN=AvayeParsian, OU=App, O=AmiriMusic, L=Gonbad, C=IR"
+
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "Using persistent repository keystore secret"
+            echo "$KEYSTORE_B64" | base64 -d > release.keystore
+            ALIAS="$KEY_ALIAS"
+            STORE_P="$KS_PASS"
+            KEY_P="${KEY_PASS:-$KS_PASS}"
+          else
+            echo "Generating ephemeral release keystore (configure ANDROID_KEYSTORE_BASE64 secret for persistent updates)"
+            ALIAS="avaye"
+            STORE_P="avaye1234"
+            KEY_P="avaye1234"
+            keytool -genkeypair -v -keystore release.keystore -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -storepass "$STORE_P" -keypass "$KEY_P" -dname "CN=AvayeParsian, OU=App, O=AmiriMusic, L=Gonbad, C=IR"
+          fi
+
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$ZIPALIGN" -f -p 4 "$UNSIGNED" aligned.apk
-          "$APKSIGNER" sign --ks release.keystore --ks-pass pass:avaye1234 --key-pass pass:avaye1234 --out AvayeParsian-android.apk aligned.apk
+          "$APKSIGNER" sign --ks release.keystore --ks-key-alias "$ALIAS" --ks-pass "pass:$STORE_P" --key-pass "pass:$KEY_P" --out AvayeParsian-android.apk aligned.apk
           "$APKSIGNER" verify AvayeParsian-android.apk
 
       - name: Upload APK to GitHub Release
