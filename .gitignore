@@ -1,6 +1,9 @@
 # Rust & Tauri build artifacts
 /src-tauri/target/
 /src-tauri/gen/
+/releases/
+*.exe
+*.apk
 *.db
 *.db-wal
 *.db-shm
