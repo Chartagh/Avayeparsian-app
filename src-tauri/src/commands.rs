@@ -81,6 +81,14 @@ pub async fn cmd_delete_user(
 }
 
 #[tauri::command]
+pub async fn cmd_update_profile(
+    state: State<'_, RemoteApi>,
+    payload: Value,
+) -> Result<Value, String> {
+    state.request(Method::PATCH, "profile", Some(payload)).await
+}
+
+#[tauri::command]
 pub async fn cmd_summary(state: State<'_, RemoteApi>) -> Result<Value, String> {
     state.request(Method::GET, "summary", None).await
 }

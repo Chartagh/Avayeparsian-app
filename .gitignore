@@ -2,8 +2,11 @@
 /src-tauri/target/
 /src-tauri/gen/
 /releases/
+/signing/
 *.exe
 *.apk
+*.keystore
+*.p12
 *.db
 *.db-wal
 *.db-shm

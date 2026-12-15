@@ -101,7 +101,7 @@ const Store = (() => {
     notifyAll();
   }
 
-  async function api(method, endpoint, payload) {
+  async function api(method, endpoint, payload, opts = {}) {
     const upperMethod = (method || "GET").toUpperCase();
     const activeB = getActiveBranch();
 
@@ -132,6 +132,13 @@ const Store = (() => {
         }
         if (upperMethod === "DELETE" && target) {
           return await tauriInvoke("cmd_delete_user", { username: decodeURIComponent(target) });
+        }
+      }
+      if (action === "profile") {
+        if (upperMethod === "PATCH" || upperMethod === "PUT" || upperMethod === "POST") {
+          const updated = await tauriInvoke("cmd_update_profile", { payload: payload || {} });
+          if (updated && updated.username) saveSessionUser(updated);
+          return updated;
         }
       }
       if (action === "summary") {
@@ -175,7 +182,7 @@ const Store = (() => {
       const msg = typeof e === "string" ? e : (e?.message || "خطای غیرمنتظره");
       if (msg.includes("لطفاً ابتدا وارد شوید")) {
         saveSessionUser(null);
-      } else if (typeof toast === "function") {
+      } else if (!opts?.silent && typeof toast === "function") {
         toast(msg);
       }
       throw new Error(msg);
@@ -243,6 +250,12 @@ const Store = (() => {
     logout,
     api,
     getCurrentUser: () => currentUser,
+    updateSessionUser: (u) => {
+      if (u && typeof u === "object") {
+        saveSessionUser({ ...(currentUser || {}), ...u });
+        notifyAll();
+      }
+    },
     getActiveBranch,
     setActiveBranch,
     getSettings: () => settings || getLocalSettings(),

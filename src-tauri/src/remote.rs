@@ -25,6 +25,7 @@ impl RemoteApi {
         let client = Client::builder()
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_else(|_| Client::new());
 
@@ -46,6 +47,11 @@ impl RemoteApi {
                 let _ = std::fs::create_dir_all(parent);
             }
             let _ = std::fs::write(&self.cookie_path, c);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&self.cookie_path, std::fs::Permissions::from_mode(0o600));
+            }
         } else {
             let _ = std::fs::remove_file(&self.cookie_path);
         }

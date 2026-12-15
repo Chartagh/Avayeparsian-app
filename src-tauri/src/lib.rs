@@ -31,6 +31,7 @@ pub fn run() {
             commands::cmd_create_user,
             commands::cmd_update_user,
             commands::cmd_delete_user,
+            commands::cmd_update_profile,
             commands::cmd_summary,
             commands::cmd_slots,
             commands::cmd_import_rows,

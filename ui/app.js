@@ -1,6 +1,6 @@
 // app.js - رابط کاربری گلسمورفیسم، فونت ایران‌سنس، آیکون‌های لوسید و منوی همبرگری
 (function () {
-  const APP_VERSION = "v0.5.3";
+  const APP_VERSION = "v0.6.0";
   let currentUser = null;
   let settings = {};
   let currentTab = "dash";
@@ -9,6 +9,8 @@
   let selectedMonth = "";
   let openDrawerGroups = {};
   let loadingCount = 0;
+  let attState = { tid: "", cid: "", year: 0, month: 0, date: "" };
+  let activeSelectPortal = null;
 
   let cache = {
     customers: [],
@@ -86,7 +88,9 @@
 
   const $ = (id) => document.getElementById(id);
   const fa = (n) => Number(n || 0).toLocaleString("fa-IR");
+  const faPlain = (n) => String(Number(n || 0).toLocaleString("fa-IR")).replace(/٬/g, "");
   const esc = (s) => String(s ?? "").replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]));
+  const jsStr = (s) => esc(JSON.stringify(String(s ?? "")));
   const pad = (n) => String(n).padStart(2, "0");
   const todayIso = () => {
     const d = new Date();
@@ -113,6 +117,52 @@
     const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
     const jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
     return [jy, jm, jd];
+  }
+
+  function j2g(jy, jm, jd) {
+    const jy1 = jy + 1595;
+    let days = -355668 + (365 * jy1) + Math.floor(jy1 / 33) * 8 + Math.floor(((jy1 % 33) + 3) / 4) + jd + (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+    let gy = 400 * Math.floor(days / 146097);
+    days %= 146097;
+    if (days > 36524) {
+      gy += 100 * Math.floor(--days / 36524);
+      days %= 36524;
+      if (days >= 365) days++;
+    }
+    gy += 4 * Math.floor(days / 1461);
+    days %= 1461;
+    if (days > 365) {
+      gy += Math.floor((days - 1) / 365);
+      days = (days - 1) % 365;
+    }
+    let gd = days + 1;
+    const salA = [0, 31, ((gy % 4 === 0 && gy % 100 !== 0) || (gy % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let gm = 0;
+    for (gm = 1; gm <= 12 && gd > salA[gm]; gm++) gd -= salA[gm];
+    return [gy, gm, gd];
+  }
+
+  function isJalaliLeap(jy) {
+    const [gy, gm, gd] = j2g(jy, 12, 30);
+    const [ry, rm, rd] = g2j(gy, gm, gd);
+    return ry === jy && rm === 12 && rd === 30;
+  }
+
+  function jalaliMonthLength(jy, jm) {
+    if (jm <= 6) return 31;
+    if (jm <= 11) return 30;
+    return isJalaliLeap(jy) ? 30 : 29;
+  }
+
+  function getJalaliParts(iso) {
+    if (!iso) return null;
+    const p = iso.slice(0, 10).split("-").map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return null;
+    return g2j(p[0], p[1], p[2]);
+  }
+
+  function persianWeekdayIdx(gy, gm, gd) {
+    return (new Date(gy, gm - 1, gd).getDay() + 1) % 7;
   }
 
   function getJalaliDateStr(iso) {
@@ -193,15 +243,155 @@
 
   // قفل خودکار صفحه هنگام ارسال تغییرات (POST/PUT/PATCH/DELETE) به سرور
   const _origApi = Store.api;
-  Store.api = async function (method, endpoint, payload) {
+  Store.api = async function (method, endpoint, payload, opts) {
     const isMutation = method && method.toUpperCase() !== "GET";
     if (isMutation) setGlobalLoading(true, "در حال ثبت تغییرات در سرور...");
     try {
-      return await _origApi(method, endpoint, payload);
+      return await _origApi(method, endpoint, payload, opts);
     } finally {
       if (isMutation) setGlobalLoading(false);
     }
   };
+
+  /* ------------------- منوی کشویی اختصاصی داخل اپ ------------------- */
+  function closeAllCustomSelects() {
+    if (activeSelectPortal) {
+      activeSelectPortal.portal?.remove();
+      activeSelectPortal.trigger?.classList.remove("open");
+      activeSelectPortal = null;
+    }
+  }
+
+  function getSelectLabel(sel) {
+    if (!sel || !sel.options || !sel.options.length) return "انتخاب کنید...";
+    const opt = sel.options[sel.selectedIndex >= 0 ? sel.selectedIndex : 0];
+    return opt ? opt.textContent : "انتخاب کنید...";
+  }
+
+  function refreshSelect(selectOrId) {
+    const sel = typeof selectOrId === "string" ? $(selectOrId) : selectOrId;
+    if (!sel) return;
+    const wrap = sel.nextElementSibling;
+    if (!wrap || !wrap.classList.contains("csel-wrap")) {
+      enhanceSelects(sel.parentElement || document);
+      return;
+    }
+    const lbl = wrap.querySelector(".csel-trigger-label");
+    if (lbl) lbl.textContent = getSelectLabel(sel);
+  }
+
+  function openCustomSelectPortal(sel, trigger) {
+    const wasSame = activeSelectPortal && activeSelectPortal.sel === sel;
+    closeAllCustomSelects();
+    if (wasSame) return;
+
+    const portal = document.createElement("div");
+    portal.className = "csel-portal";
+    const opts = Array.from(sel.options).map((o, idx) => ({
+      value: o.value,
+      label: o.textContent,
+      disabled: o.disabled,
+      selected: idx === sel.selectedIndex || o.value === sel.value
+    }));
+    const needsSearch = opts.length > 7;
+    portal.innerHTML = `
+      ${needsSearch ? `
+        <div class="csel-search-box">
+          ${icon("search")}
+          <input type="text" placeholder="جستجو در گزینه‌ها...">
+        </div>
+      ` : ""}
+      <div class="csel-list"></div>
+    `;
+    const listEl = portal.querySelector(".csel-list");
+
+    const renderOpts = (q = "") => {
+      const needle = q.trim().toLowerCase();
+      const filtered = needle ? opts.filter(o => o.label.toLowerCase().includes(needle)) : opts;
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="csel-empty">موردی یافت نشد.</div>`;
+        return;
+      }
+      listEl.innerHTML = filtered.map(o => `
+        <button type="button" class="csel-option ${o.selected ? "active" : ""}" data-val="${esc(o.value)}" ${o.disabled ? "disabled" : ""}>
+          <span>${esc(o.label)}</span>
+          ${o.selected ? icon("check", "icon-neon") : ""}
+        </button>
+      `).join("");
+      listEl.querySelectorAll(".csel-option").forEach(btn => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          sel.value = btn.getAttribute("data-val") ?? "";
+          refreshSelect(sel);
+          closeAllCustomSelects();
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      });
+    };
+
+    renderOpts("");
+    document.body.appendChild(portal);
+    trigger.classList.add("open");
+    activeSelectPortal = { sel, trigger, portal };
+
+    const rect = trigger.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(Math.max(rect.width, 190), vw - 24);
+    portal.style.width = `${width}px`;
+
+    let left = rect.left;
+    if (left + width > vw - 12) left = vw - width - 12;
+    if (left < 12) left = 12;
+    portal.style.left = `${left}px`;
+
+    const portalH = Math.min(portal.offsetHeight || 280, 320);
+    const spaceBelow = vh - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    if (spaceBelow >= portalH || spaceBelow >= spaceAbove) {
+      portal.style.top = `${Math.min(rect.bottom + 6, vh - portalH - 8)}px`;
+    } else {
+      portal.style.top = `${Math.max(12, rect.top - portalH - 6)}px`;
+    }
+
+    const activeItem = listEl.querySelector(".csel-option.active");
+    if (activeItem) activeItem.scrollIntoView({ block: "nearest" });
+
+    if (needsSearch) {
+      const searchInp = portal.querySelector(".csel-search-box input");
+      searchInp?.addEventListener("input", (e) => renderOpts(e.target.value));
+      searchInp?.addEventListener("click", (e) => e.stopPropagation());
+    }
+  }
+
+  function enhanceSelects(root = document) {
+    if (!root) return;
+    root.querySelectorAll("select:not(.csel-enhanced)").forEach(sel => {
+      sel.classList.add("native-select-hidden", "csel-enhanced");
+      sel.setAttribute("tabindex", "-1");
+      sel.setAttribute("aria-hidden", "true");
+
+      const wrap = document.createElement("div");
+      wrap.className = "csel-wrap";
+      if (sel.classList.contains("btn-sm")) wrap.classList.add("csel-sm");
+      if (sel.style.width === "auto") wrap.classList.add("csel-inline");
+
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.className = "csel-trigger";
+      if (sel.disabled) trigger.disabled = true;
+      trigger.innerHTML = `<span class="csel-trigger-label">${esc(getSelectLabel(sel))}</span>${icon("chevron-down", "csel-chevron")}`;
+      trigger.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openCustomSelectPortal(sel, trigger);
+      });
+
+      sel.addEventListener("change", () => refreshSelect(sel));
+      wrap.appendChild(trigger);
+      sel.insertAdjacentElement("afterend", wrap);
+    });
+  }
 
   async function loadData() {
     setGlobalLoading(true, "در حال همگام‌سازی اطلاعات...");
@@ -272,10 +462,21 @@
     if (menu && menu.classList.contains("open") && !e.target.closest(".branch-dropdown")) {
       menu.classList.remove("open");
     }
+    if (activeSelectPortal && !e.target.closest(".csel-portal") && !e.target.closest(".csel-trigger")) {
+      closeAllCustomSelects();
+    }
   });
+
+  window.addEventListener("resize", closeAllCustomSelects);
+  window.addEventListener("scroll", (e) => {
+    if (activeSelectPortal && !e.target?.closest?.(".csel-portal")) {
+      closeAllCustomSelects();
+    }
+  }, true);
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      closeAllCustomSelects();
       closeDrawer();
       closeModal();
       $("branch-menu")?.classList.remove("open");
@@ -332,13 +533,17 @@
   };
 
   window.closeModal = function () {
+    closeAllCustomSelects();
     $("modal-container").innerHTML = "";
   };
 
   window.doLogout = async function () {
+    closeAllCustomSelects();
     closeDrawer();
     await Store.logout();
     currentUser = null;
+    attState = { tid: "", cid: "", year: 0, month: 0, date: "" };
+    cache = { customers: [], sales: [], products: [], teachers: [], classes: [], students: [], payments: [], attendance: [], settlements: [], users: [] };
     renderAuth();
   };
 
@@ -432,6 +637,7 @@
       return;
     }
 
+    const adminUsersCount = cache.users.filter(u => u.role === "admin" || u.role === "manager").length;
     let groups = [];
     if (currentUser.role === "manager") {
       groups = [
@@ -463,8 +669,9 @@
           title: "مالی و تنظیمات",
           items: [
             { id: "finance", icon: "wallet", title: "شهریه و تسویه اساتید" },
-            { id: "users", icon: "shield-check", title: "مدیریت کارکنان", count: cache.users.length },
-            { id: "settings", icon: "settings", title: "تنظیمات مجموعه" }
+            { id: "users", icon: "shield-check", title: "مدیریت ادمین‌ها", count: adminUsersCount },
+            { id: "settings", icon: "settings", title: "تنظیمات مجموعه" },
+            { id: "profile", icon: "user", title: "تنظیمات شخصی" }
           ]
         }
       ];
@@ -488,6 +695,7 @@
       if (canAccess("finance") || canAccess("settlement")) {
         groups.push({ id: "finance_grp", icon: "wallet", title: "امور مالی و تسویه", items: [{ id: "finance", icon: "wallet", title: "شهریه و تسویه" }] });
       }
+      groups.push({ id: "account_grp", icon: "user", title: "تنظیمات شخصی", items: [{ id: "profile", icon: "user", title: "تنظیمات شخصی" }] });
     } else if (currentUser.role === "teacher") {
       groups = [{
         id: "teacher_grp",
@@ -497,7 +705,8 @@
           { id: "t_classes", icon: "book-open", title: "کلاس‌های من", count: cache.classes.length },
           { id: "t_students", icon: "graduation-cap", title: "هنرجویان من", count: cache.students.length },
           { id: "t_attendance", icon: "check-square", title: "ثبت حضور و غیاب" },
-          { id: "t_settle", icon: "wallet", title: "کارکرد و تسویه من" }
+          { id: "t_settle", icon: "wallet", title: "کارکرد و تسویه من" },
+          { id: "profile", icon: "user", title: "تنظیمات شخصی" }
         ]
       }];
     } else if (currentUser.role === "student") {
@@ -509,7 +718,8 @@
           { id: "s_classes", icon: "book-open", title: "کلاس‌های من" },
           { id: "s_attendance", icon: "check-square", title: "گزارش حضور و غیاب" },
           { id: "s_payments", icon: "credit-card", title: "سوابق شهریه" },
-          { id: "s_profile", icon: "user", title: "پرونده شخصی" }
+          { id: "s_profile", icon: "user", title: "پرونده شخصی" },
+          { id: "profile", icon: "settings", title: "تنظیمات شخصی" }
         ]
       }];
     }
@@ -537,11 +747,11 @@
         <button class="icon-btn" onclick="closeDrawer()" title="بستن">${icon("x")}</button>
       </div>
 
-      <div class="drawer-user-card">
+      <div class="drawer-user-card" onclick="setTab('profile')" title="تنظیمات شخصی">
         <div class="stat-icon sky" style="width:38px; height:38px;">${icon("user")}</div>
-        <div>
+        <div style="min-width:0; flex:1;">
           <div style="font-size:13px; font-weight:800;">${esc(currentUser.name)}</div>
-          <div style="font-size:11px; color:var(--accent); font-weight:700;">${roleLabel}</div>
+          <div style="font-size:11px; color:var(--accent); font-weight:700;">${roleLabel} · تنظیمات شخصی</div>
         </div>
       </div>
 
@@ -678,6 +888,7 @@
   };
 
   function renderMainOnly() {
+    closeAllCustomSelects();
     const main = $("app-main");
     if (currentTab === "dash") renderDashboard(main);
     else if (currentTab === "students") renderStudents(main);
@@ -690,6 +901,7 @@
     else if (currentTab === "finance") renderFinance(main);
     else if (currentTab === "users") renderUsers(main);
     else if (currentTab === "settings") renderSettings(main);
+    else if (currentTab === "profile") renderProfile(main);
     else if (currentTab === "t_classes") renderTeacherClasses(main);
     else if (currentTab === "t_students") renderTeacherStudents(main);
     else if (currentTab === "t_attendance") renderAttendance(main);
@@ -698,6 +910,7 @@
     else if (currentTab === "s_attendance") renderStudentAttendance(main);
     else if (currentTab === "s_payments") renderStudentPayments(main);
     else if (currentTab === "s_profile") renderStudentProfile(main);
+    enhanceSelects(main);
   }
 
   function render() {
@@ -831,13 +1044,13 @@
                     <td>${fa(s.fee)} تومان</td>
                     <td>
                       ${payRec
-                        ? `<span class="badge-tag emerald">${icon("check")} پرداخت شده</span> <button class="btn btn-sm btn-glass" onclick="deleteDoc('payments','${esc(payRec.id)}')" title="لغو پرداخت">${icon("x")}</button>`
-                        : `<button class="btn btn-sm btn-primary" onclick="quickPayTuition('${esc(s.id)}', ${+s.fee || 0})">ثبت شهریه</button>`}
+                        ? `<span class="badge-tag emerald">${icon("check")} پرداخت شده</span> <button class="btn btn-sm btn-glass" onclick="deleteDoc('payments',${jsStr(payRec.id)})" title="لغو پرداخت">${icon("x")}</button>`
+                        : `<button class="btn btn-sm btn-primary" onclick="quickPayTuition(${jsStr(s.id)}, ${+s.fee || 0})">ثبت شهریه</button>`}
                     </td>
                     <td>${esc(s.branch || "-")}</td>
                     <td style="white-space:nowrap;">
-                      <button class="btn btn-sm btn-glass" onclick="openEditStudent('${esc(s.id)}')" title="ویرایش">${icon("edit-3")}</button>
-                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('students', '${esc(s.id)}')" title="حذف">${icon("trash-2")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openEditStudent(${jsStr(s.id)})" title="ویرایش">${icon("edit-3")}</button>
+                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('students', ${jsStr(s.id)})" title="حذف">${icon("trash-2")}</button>
                     </td>
                   </tr>
                 `;
@@ -889,6 +1102,7 @@
     if (!sel) return;
     if (!cid || !Store.isServer()) {
       sel.innerHTML = `<option value="">بدون رزرو ساعت</option>`;
+      refreshSelect(sel);
       return;
     }
     try {
@@ -901,8 +1115,10 @@
         }
       });
       sel.innerHTML = opts;
+      refreshSelect(sel);
     } catch {
       sel.innerHTML = `<option value="">بدون رزرو ساعت</option>`;
+      refreshSelect(sel);
     }
   };
 
@@ -976,7 +1192,7 @@
             <div class="form-group"><label>موبایل ولی</label><input id="es-pphone" dir="ltr" value="${esc(s.parentPhone || "")}"></div>
             <div class="form-group" style="grid-column:1/-1;"><label>آدرس / یادداشت</label><input id="es-addr" value="${esc(s.address || "")}"></div>
           </div>
-          <button class="btn btn-primary" style="width:100%;" onclick="saveEditStudent('${esc(id)}')">${icon("check")} ذخیره تغییرات</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveEditStudent(${jsStr(id)})">${icon("check")} ذخیره تغییرات</button>
         </div>
       </div>
     `;
@@ -1061,8 +1277,8 @@
                     <td>${fa(k.fee)} تومان</td>
                     <td>${esc(k.branch || "-")}</td>
                     <td style="white-space:nowrap;">
-                      <button class="btn btn-sm btn-glass" onclick="openEditClass('${esc(k.id)}')" title="ویرایش">${icon("edit-3")}</button>
-                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('classes', '${esc(k.id)}')" title="حذف">${icon("trash-2")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openEditClass(${jsStr(k.id)})" title="ویرایش">${icon("edit-3")}</button>
+                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('classes', ${jsStr(k.id)})" title="حذف">${icon("trash-2")}</button>
                     </td>
                   </tr>
                 `;
@@ -1169,7 +1385,7 @@
               </select>
             </div>
           </div>
-          <button class="btn btn-primary" style="width:100%;" onclick="saveEditClass('${esc(id)}')">${icon("check")} ذخیره تغییرات</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveEditClass(${jsStr(id)})">${icon("check")} ذخیره تغییرات</button>
         </div>
       </div>
     `;
@@ -1249,8 +1465,8 @@
                     <td>${fa(tStu)} هنرجو</td>
                     <td>${esc(t.branch || "-")}</td>
                     <td style="white-space:nowrap;">
-                      <button class="btn btn-sm btn-glass" onclick="openEditTeacher('${esc(t.id)}')" title="ویرایش">${icon("edit-3")}</button>
-                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('teachers', '${esc(t.id)}')" title="حذف">${icon("trash-2")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openEditTeacher(${jsStr(t.id)})" title="ویرایش">${icon("edit-3")}</button>
+                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('teachers', ${jsStr(t.id)})" title="حذف">${icon("trash-2")}</button>
                     </td>
                   </tr>
                 `;
@@ -1323,7 +1539,7 @@
               </select>
             </div>
           </div>
-          <button class="btn btn-primary" style="width:100%;" onclick="saveEditTeacher('${esc(id)}')">${icon("check")} ذخیره تغییرات</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveEditTeacher(${jsStr(id)})">${icon("check")} ذخیره تغییرات</button>
         </div>
       </div>
     `;
@@ -1342,74 +1558,279 @@
     loadData();
   };
 
-  /* ------------------- ۵. حضور و غیاب ------------------- */
+  /* ------------------- ۵. حضور و غیاب آبشاری (استاد ← کلاس ← سال/ماه ← جلسه) ------------------- */
+  function getClassScheduledDays(cls) {
+    if (!cls) return [0];
+    if (cls.days && typeof cls.days === "object" && Object.keys(cls.days).length) {
+      return Object.keys(cls.days).map(Number).filter(n => n >= 0 && n <= 6);
+    }
+    if (typeof cls.dayIndex === "number" && cls.dayIndex >= 0 && cls.dayIndex <= 6) {
+      return [cls.dayIndex];
+    }
+    const idx = DAYS.indexOf((cls.day || "").replace("سه شنبه", "سه‌شنبه"));
+    return [idx >= 0 ? idx : 0];
+  }
+
+  function getClassSessionsInMonth(cls, jy, jm) {
+    if (!cls || !jy || !jm) return [];
+    const scheduledDays = new Set(getClassScheduledDays(cls));
+    const maxD = jalaliMonthLength(jy, jm);
+    const map = new Map();
+
+    for (let d = 1; d <= maxD; d++) {
+      const [gy, gm, gd] = j2g(jy, jm, d);
+      const wd = persianWeekdayIdx(gy, gm, gd);
+      const iso = `${gy}-${pad(gm)}-${pad(gd)}`;
+      if (scheduledDays.has(wd)) {
+        map.set(iso, { date: iso, dayNum: d, wd, scheduled: true });
+      }
+    }
+
+    const clsStuIds = new Set(cache.students.filter(s => s.cid === cls.id).map(s => s.id));
+    cache.attendance.forEach(a => {
+      if (!a.date) return;
+      if (a.cid !== cls.id && !clsStuIds.has(a.sid)) return;
+      const jp = getJalaliParts(a.date);
+      if (jp && jp[0] === jy && jp[1] === jm && !map.has(a.date)) {
+        const [gy, gm, gd] = a.date.slice(0, 10).split("-").map(Number);
+        map.set(a.date, { date: a.date, dayNum: jp[2], wd: persianWeekdayIdx(gy, gm, gd), scheduled: false });
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
   function renderAttendance(container) {
-    const classes = cache.classes;
+    const today = todayIso();
+    const curJ = getJalaliParts(today) || [1405, 9, 1];
+    if (!attState.year) attState.year = curJ[0];
+    if (!attState.month) attState.month = curJ[1];
+
+    const isTeacherRole = currentUser && currentUser.role === "teacher" && currentUser.meta && currentUser.meta.teacherId;
+    let visibleTeachers = cache.teachers.slice();
+    if (isTeacherRole) {
+      const myTid = currentUser.meta.teacherId;
+      visibleTeachers = visibleTeachers.filter(t => t.id === myTid || String(t.wpId) === String(myTid));
+      if (!visibleTeachers.length) {
+        visibleTeachers = [{ id: myTid, name: currentUser.name }];
+      }
+      attState.tid = visibleTeachers[0].id;
+    } else if (attState.tid && !visibleTeachers.some(t => t.id === attState.tid)) {
+      attState.tid = "";
+    }
+
+    if (!attState.tid && visibleTeachers.length === 1) {
+      attState.tid = visibleTeachers[0].id;
+    }
+
+    const teacherClasses = attState.tid ? cache.classes.filter(k => k.tid === attState.tid) : [];
+    if (attState.cid && !teacherClasses.some(k => k.id === attState.cid)) {
+      attState.cid = "";
+    }
+    if (!attState.cid && teacherClasses.length === 1) {
+      attState.cid = teacherClasses[0].id;
+    }
+
+    const selectedClass = teacherClasses.find(k => k.id === attState.cid) || null;
+    const yearsSet = new Set([curJ[0] - 2, curJ[0] - 1, curJ[0], curJ[0] + 1]);
+    cache.attendance.forEach(a => {
+      const jp = getJalaliParts(a.date);
+      if (jp) yearsSet.add(jp[0]);
+    });
+    const yearOpts = Array.from(yearsSet).sort((a, b) => b - a);
+
+    const sessions = selectedClass ? getClassSessionsInMonth(selectedClass, attState.year, attState.month) : [];
+    if (selectedClass && sessions.length && !sessions.some(s => s.date === attState.date)) {
+      const todayMatch = sessions.find(s => s.date === today);
+      const pastOrToday = sessions.filter(s => s.date <= today);
+      attState.date = (todayMatch || pastOrToday[pastOrToday.length - 1] || sessions[0]).date;
+    } else if (!selectedClass) {
+      attState.date = "";
+    }
+
+    const studentsInClass = selectedClass ? cache.students.filter(s => s.cid === selectedClass.id) : [];
+    const stuIdsInClass = new Set(studentsInClass.map(s => s.id));
+    const dateRecords = attState.date
+      ? cache.attendance.filter(a => a.date === attState.date && (a.cid === selectedClass?.id || stuIdsInClass.has(a.sid)))
+      : [];
+
+    const presentCnt = studentsInClass.filter(s => dateRecords.some(a => a.sid === s.id && a.status === "حاضر")).length;
+    const absentCnt = studentsInClass.filter(s => dateRecords.some(a => a.sid === s.id && a.status === "غایب")).length;
+    const unmarkedCnt = Math.max(0, studentsInClass.length - presentCnt - absentCnt);
+
     container.innerHTML = `
       <div class="glass-card">
         <div class="card-header">
-          <div class="card-title">${icon("check-square")} حضور و غیاب امروز (${getJalaliDateStr(todayIso())})</div>
+          <div class="card-title">${icon("check-square")} ثبت و بررسی حضور و غیاب</div>
+          <span class="badge-tag sky">امروز: ${getJalaliDateStr(today)}</span>
         </div>
-        <div class="form-group" style="max-width:380px; margin-bottom:16px;">
-          <label>انتخاب کلاس</label>
-          <select id="att-class-select" onchange="renderAttendanceList()">
-            <option value="">-- انتخاب کلاس --</option>
-            ${classes.map(k => `<option value="${esc(k.id)}">${esc(k.name)} (${esc(k.branch)})</option>`).join("")}
-          </select>
+
+        <div class="att-filters-grid">
+          <div class="form-group">
+            <label class="att-step-label"><span class="att-step-num">۱</span> انتخاب استاد</label>
+            <select id="att-teacher-select" onchange="onAttTeacherChange(this.value)" ${isTeacherRole ? "disabled" : ""}>
+              <option value="">-- انتخاب استاد --</option>
+              ${visibleTeachers.map(t => `<option value="${esc(t.id)}" ${attState.tid === t.id ? "selected" : ""}>${esc(t.name)}${t.branch ? ` (${esc(t.branch)})` : ""}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="att-step-label"><span class="att-step-num">۲</span> انتخاب کلاس استاد</label>
+            <select id="att-class-select" onchange="onAttClassChange(this.value)" ${!attState.tid ? "disabled" : ""}>
+              <option value="">${!attState.tid ? "ابتدا استاد را انتخاب کنید" : (teacherClasses.length ? "-- انتخاب کلاس --" : "کلاسی برای این استاد ثبت نشده")}</option>
+              ${teacherClasses.map(k => `<option value="${esc(k.id)}" ${attState.cid === k.id ? "selected" : ""}>${esc(k.name)}${k.dayLabel ? ` · ${esc(k.dayLabel)}` : ""}${k.branch ? ` (${esc(k.branch)})` : ""}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="att-step-label"><span class="att-step-num">۳</span> سال شمسی</label>
+            <select id="att-year-select" onchange="onAttYearChange(this.value)">
+              ${yearOpts.map(y => `<option value="${y}" ${attState.year === y ? "selected" : ""}>سال ${faPlain(y)}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="att-step-label"><span class="att-step-num">۴</span> ماه شمسی</label>
+            <select id="att-month-select" onchange="onAttMonthChange(this.value)">
+              ${JM.map((mName, idx) => `<option value="${idx + 1}" ${attState.month === idx + 1 ? "selected" : ""}>${esc(mName)}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="form-group" style="grid-column:1/-1;">
+            <label class="att-step-label"><span class="att-step-num">۵</span> انتخاب جلسه در ${esc(JM[attState.month - 1] || "")} ${faPlain(attState.year)}</label>
+            <select id="att-session-select" onchange="onAttSessionChange(this.value)" ${!selectedClass ? "disabled" : ""}>
+              <option value="">${!selectedClass ? "ابتدا کلاس را انتخاب کنید" : "-- انتخاب جلسه --"}</option>
+              ${sessions.map((s, idx) => {
+                const cnt = cache.attendance.filter(a => a.date === s.date && (a.cid === selectedClass.id || stuIdsInClass.has(a.sid))).length;
+                const dLabel = `${DAYS[s.wd]} ${faPlain(attState.year)}/${pad(attState.month)}/${pad(s.dayNum)}`;
+                const extra = `${s.date === today ? " (امروز)" : ""}${!s.scheduled ? " (فوق‌العاده)" : ""}${cnt > 0 ? ` · ${fa(cnt)} ثبت` : ""}`;
+                return `<option value="${esc(s.date)}" ${attState.date === s.date ? "selected" : ""}>جلسه ${fa(idx + 1)} · ${dLabel} — ${esc(selectedClass.name)}${extra}</option>`;
+              }).join("")}
+            </select>
+          </div>
         </div>
-        <div id="att-list-container">
-          <div style="text-align:center; padding:30px; color:var(--text-muted);">کلاسی را برای ثبت حضور و غیاب انتخاب کنید.</div>
-        </div>
+
+        ${selectedClass && attState.date ? `
+          <div class="att-summary-bar">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px;">
+              <b>${esc(selectedClass.name)}</b>
+              <span class="badge-tag sky">${getJalaliDateStr(attState.date)}</span>
+              <span class="badge-tag emerald">حاضر: ${fa(presentCnt)}</span>
+              <span class="badge-tag rose">غایب: ${fa(absentCnt)}</span>
+              <span class="badge-tag amber">ثبت‌نشده: ${fa(unmarkedCnt)}</span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              ${studentsInClass.length ? `<button class="btn btn-sm btn-emerald" onclick="markAllAttPresent(${jsStr(selectedClass.id)}, ${jsStr(attState.date)})">${icon("check")} حاضر کردن همه</button>` : ""}
+              <button class="btn btn-sm btn-glass" onclick="openCustomAttDayModal(${jsStr(selectedClass.id)})">${icon("plus")} جلسه در روز دیگر این ماه</button>
+            </div>
+          </div>
+
+          ${studentsInClass.length ? `
+            <div class="table-wrapper">
+              <table>
+                <thead><tr><th>نام هنرجو</th><th>ساعت کلاس</th><th>تلفن</th><th>وضعیت جلسه</th><th>ثبت</th></tr></thead>
+                <tbody>
+                  ${studentsInClass.map(s => {
+                    const rec = dateRecords.find(a => a.sid === s.id);
+                    const st = rec ? rec.status : "";
+                    return `
+                      <tr>
+                        <td><b>${esc(s.name)}</b></td>
+                        <td>${esc(s.slotLabel || "-")}</td>
+                        <td dir="ltr">${esc(s.phone || "-")}</td>
+                        <td>
+                          ${st === "حاضر" ? `<span class="badge-tag emerald">حاضر</span>` : st === "غایب" ? `<span class="badge-tag rose">غایب</span>` : `<span class="badge-tag amber">ثبت نشده</span>`}
+                        </td>
+                        <td style="white-space:nowrap;">
+                          <button class="btn btn-sm ${st === "حاضر" ? "btn-emerald" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'حاضر',${jsStr(attState.date)})">${icon("check")} حاضر</button>
+                          <button class="btn btn-sm ${st === "غایب" ? "btn-rose" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'غایب',${jsStr(attState.date)})">${icon("x")} غایب</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div style="text-align:center; padding:24px; color:var(--text-muted);">هنرجویی در این کلاس ثبت‌نام نشده است.</div>`}
+        ` : `
+          <div style="text-align:center; padding:28px; color:var(--text-muted);">
+            ${!attState.tid ? "ابتدا استاد مورد نظر را از منوی اول انتخاب کنید." : (!attState.cid ? "کلاس مورد نظر این استاد را انتخاب کنید." : "جلسه مورد نظر را انتخاب کنید.")}
+          </div>
+        `}
       </div>
     `;
   }
 
-  window.renderAttendanceList = function () {
-    const cid = $("att-class-select")?.value;
-    const cont = $("att-list-container");
-    if (!cont) return;
-    if (!cid) return;
-    const list = cache.students.filter(s => s.cid === cid);
-    const date = todayIso();
-    if (!list.length) {
-      cont.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted);">هنرجویی در این کلاس ثبت‌نام نشده است.</div>`;
-      return;
+  window.onAttTeacherChange = function (tid) {
+    attState.tid = tid;
+    attState.cid = "";
+    attState.date = "";
+    renderMainOnly();
+  };
+
+  window.onAttClassChange = function (cid) {
+    attState.cid = cid;
+    attState.date = "";
+    renderMainOnly();
+  };
+
+  window.onAttYearChange = function (y) {
+    attState.year = +y || attState.year;
+    attState.date = "";
+    renderMainOnly();
+  };
+
+  window.onAttMonthChange = function (m) {
+    attState.month = +m || attState.month;
+    attState.date = "";
+    renderMainOnly();
+  };
+
+  window.onAttSessionChange = function (d) {
+    attState.date = d;
+    renderMainOnly();
+  };
+
+  window.openCustomAttDayModal = function (cid) {
+    const maxD = jalaliMonthLength(attState.year, attState.month);
+    const daysOpts = [];
+    for (let d = 1; d <= maxD; d++) {
+      const [gy, gm, gd] = j2g(attState.year, attState.month, d);
+      const wd = persianWeekdayIdx(gy, gm, gd);
+      const iso = `${gy}-${pad(gm)}-${pad(gd)}`;
+      daysOpts.push(`<option value="${esc(iso)}" ${attState.date === iso ? "selected" : ""}>${DAYS[wd]} ${faPlain(attState.year)}/${pad(attState.month)}/${pad(d)}</option>`);
     }
-    cont.innerHTML = `
-      <div class="table-wrapper">
-        <table>
-          <thead><tr><th>نام هنرجو</th><th>تلفن</th><th>وضعیت امروز</th><th>ثبت</th></tr></thead>
-          <tbody>
-            ${list.map(s => {
-              const rec = cache.attendance.find(a => a.sid === s.id && a.date === date);
-              const st = rec ? rec.status : "";
-              return `
-                <tr>
-                  <td><b>${esc(s.name)}</b></td>
-                  <td dir="ltr">${esc(s.phone)}</td>
-                  <td>
-                    ${st === "حاضر" ? `<span class="badge-tag emerald">حاضر</span>` : st === "غایب" ? `<span class="badge-tag rose">غایب</span>` : `<span class="badge-tag amber">ثبت نشده</span>`}
-                  </td>
-                  <td style="white-space:nowrap;">
-                    <button class="btn btn-sm ${st === "حاضر" ? "btn-emerald" : "btn-glass"}" onclick="markAtt('${esc(s.id)}','${esc(cid)}','حاضر')">${icon("check")} حاضر</button>
-                    <button class="btn btn-sm ${st === "غایب" ? "btn-rose" : "btn-glass"}" onclick="markAtt('${esc(s.id)}','${esc(cid)}','غایب')">${icon("x")} غایب</button>
-                  </td>
-                </tr>
-              `;
-            }).join("")}
-          </tbody>
-        </table>
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+          <div class="modal-header">
+            <h3>${icon("check-square", "icon-neon")} انتخاب تاریخ دلخواه در ${esc(JM[attState.month - 1] || "")} ${faPlain(attState.year)}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div class="form-group" style="margin-bottom:16px;">
+            <label>روز برگزاری جلسه فوق‌العاده / جبرانی</label>
+            <select id="att-custom-day">${daysOpts.join("")}</select>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" onclick="applyCustomAttDay()">${icon("check")} نمایش لیست این تاریخ</button>
+        </div>
       </div>
     `;
   };
 
-  window.markAtt = async function (sid, cid, status) {
-    const date = todayIso();
+  window.applyCustomAttDay = function () {
+    const val = $("att-custom-day")?.value;
+    if (val) attState.date = val;
+    closeModal();
+    renderMainOnly();
+  };
+
+  window.markAtt = async function (sid, cid, status, targetDate) {
+    const date = targetDate || attState.date || todayIso();
     const stu = cache.students.find(s => s.id === sid) || {};
     const branchKey = stu.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
     const existing = cache.attendance.find(a => a.sid === sid && a.date === date);
     if (existing) {
-      await Store.api("PATCH", `/c/attendance/${existing.id}`, { status });
+      await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status, cid });
     } else {
       await Store.api("POST", "/c/attendance", {
         sid, cid, date, status, branchKey,
@@ -1418,8 +1839,27 @@
     }
     toast(`وضعیت به «${status}» تغییر یافت.`);
     await loadData();
-    const sel = $("att-class-select");
-    if (sel) { sel.value = cid; renderAttendanceList(); }
+  };
+
+  window.markAllAttPresent = async function (cid, targetDate) {
+    const date = targetDate || attState.date || todayIso();
+    const list = cache.students.filter(s => s.cid === cid);
+    if (!list.length) return;
+    for (const s of list) {
+      const existing = cache.attendance.find(a => a.sid === s.id && a.date === date);
+      if (existing && existing.status === "حاضر") continue;
+      const branchKey = s.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
+      if (existing) {
+        await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status: "حاضر", cid });
+      } else {
+        await Store.api("POST", "/c/attendance", {
+          sid: s.id, cid, date, status: "حاضر", branchKey,
+          branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
+        });
+      }
+    }
+    toast("حضور همه هنرجویان این جلسه ثبت شد.");
+    await loadData();
   };
 
   /* ------------------- ۶. فروشگاه و انبار ساز ------------------- */
@@ -1449,8 +1889,8 @@
                   <td><b>${fa(p.sellPrice)}</b> تومان</td>
                   <td>${esc(p.branch || "-")}</td>
                   <td style="white-space:nowrap;">
-                    <button class="btn btn-sm btn-glass" onclick="openEditProduct('${esc(p.id)}')" title="ویرایش">${icon("edit-3")}</button>
-                    <button class="btn btn-sm btn-rose" onclick="deleteDoc('products', '${esc(p.id)}')" title="حذف">${icon("trash-2")}</button>
+                    <button class="btn btn-sm btn-glass" onclick="openEditProduct(${jsStr(p.id)})" title="ویرایش">${icon("edit-3")}</button>
+                    <button class="btn btn-sm btn-rose" onclick="deleteDoc('products', ${jsStr(p.id)})" title="حذف">${icon("trash-2")}</button>
                   </td>
                 </tr>
               `).join("")}
@@ -1507,7 +1947,7 @@
             <div class="form-group"><label>موجودی</label><input id="ep-stock" type="number" value="${+p.stock || 0}"></div>
             <div class="form-group"><label>قیمت فروش (تومان)</label><input id="ep-sell" type="number" value="${+p.sellPrice || 0}"></div>
           </div>
-          <button class="btn btn-primary" style="width:100%;" onclick="saveEditProduct('${esc(id)}')">${icon("check")} ذخیره تغییرات</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveEditProduct(${jsStr(id)})">${icon("check")} ذخیره تغییرات</button>
         </div>
       </div>
     `;
@@ -1549,7 +1989,7 @@
                   <td>${esc(s.customer || "-")}</td>
                   <td><span class="badge-tag sky">${esc(s.payMethod || "کارتخوان")}</span></td>
                   <td>${esc(s.branch || "-")}</td>
-                  <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('sales', '${esc(s.id)}')">${icon("trash-2")}</button></td>
+                  <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('sales', ${jsStr(s.id)})">${icon("trash-2")}</button></td>
                 </tr>
               `).join("") : `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-muted);">فروشی ثبت نشده است.</td></tr>`}
             </tbody>
@@ -1649,12 +2089,12 @@
                   <td>${esc(c.source)}</td>
                   <td>${esc(c.interest)}</td>
                   <td>
-                    <select class="btn-sm" style="width:auto;" onchange="updateCustomerStatus('${esc(c.id)}', this.value)">
+                    <select class="btn-sm" style="width:auto;" onchange="updateCustomerStatus(${jsStr(c.id)}, this.value)">
                       ${(settings.leadStatuses || []).map(st => `<option value="${esc(st)}" ${c.status === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
                     </select>
                   </td>
                   <td>${esc(c.branch || "-")}</td>
-                  <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('customers', '${esc(c.id)}')">${icon("trash-2")}</button></td>
+                  <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('customers', ${jsStr(c.id)})">${icon("trash-2")}</button></td>
                 </tr>
               `).join("") : `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">موردی یافت نشد.</td></tr>`}
             </tbody>
@@ -1811,8 +2251,8 @@
                   <td><b style="color:var(--emerald);">${fa(p.teacherShare)} تومان</b></td>
                   <td><b style="color:var(--accent);">${fa(p.academyShare)} تومان</b></td>
                   <td class="no-print" style="white-space:nowrap;">
-                    <button class="btn btn-sm btn-glass" onclick="viewTeacherPayDetail('${esc(p.t.id)}')">ریز جلسات</button>
-                    ${canEditSettle ? `<button class="btn btn-sm btn-glass" onclick="openEditSettlement('${esc(p.t.id)}')" title="تنظیم دستی / درصد">${icon("edit-3")}</button>` : ""}
+                    <button class="btn btn-sm btn-glass" onclick="viewTeacherPayDetail(${jsStr(p.t.id)})">ریز جلسات</button>
+                    ${canEditSettle ? `<button class="btn btn-sm btn-glass" onclick="openEditSettlement(${jsStr(p.t.id)})" title="تنظیم دستی / درصد">${icon("edit-3")}</button>` : ""}
                   </td>
                 </tr>
               `).join("") : `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-muted);">استادی یافت نشد.</td></tr>`}
@@ -1854,8 +2294,8 @@
           </div>
           <div id="stl-preview" style="padding:12px; background:var(--glass-bg-subtle); border-radius:var(--radius-md); font-size:12.5px; margin-bottom:14px; line-height:1.9;"></div>
           <div style="display:flex; gap:8px;">
-            <button class="btn btn-primary" style="flex:1;" onclick="saveSettlementOverride('${esc(tid)}')">${icon("check")} ذخیره محاسبه ماهانه</button>
-            ${p.isManual ? `<button class="btn btn-rose" onclick="resetSettlementOverride('${esc(p.override.id)}')">بازگشت به خودکار</button>` : ""}
+            <button class="btn btn-primary" style="flex:1;" onclick="saveSettlementOverride(${jsStr(tid)})">${icon("check")} ذخیره محاسبه ماهانه</button>
+            ${p.isManual ? `<button class="btn btn-rose" onclick="resetSettlementOverride(${jsStr(p.override.id)})">بازگشت به خودکار</button>` : ""}
           </div>
         </div>
       </div>
@@ -1958,40 +2398,66 @@
     `;
   };
 
-  /* ------------------- ۹. مدیریت کارکنان (افزودن، ویرایش، دسترسی، حذف) ------------------- */
+  /* ------------------- ۹. مدیریت ادمین‌ها و مدیران (فقط کادر مدیریت و ادمین شعب) ------------------- */
   function renderUsers(container) {
+    const adminsOnly = cache.users
+      .filter(u => u.role === "admin" || u.role === "manager")
+      .sort((a, b) => (a.role === "manager" ? -1 : 1) - (b.role === "manager" ? -1 : 1));
+    const list = filterList(adminsOnly, "users", ["name", "username", "phone", "branch"]);
+
+    const roleLabel = (r) => ({ manager: "مدیر کل", admin: "ادمین شعبه" }[r] || r);
+    const branchLabel = (b) => b === "all" ? "همه شعب" : (b === "minudasht" ? "مینودشت" : "گنبدکاووس");
+
     container.innerHTML = `
       <div class="glass-card">
         <div class="card-header">
-          <div class="card-title">${icon("shield-check")} فهرست کارکنان و سطوح دسترسی (${fa(cache.users.length)})</div>
+          <div class="card-title">${icon("shield-check")} مدیریت ادمین‌ها و دسترسی‌ها (${fa(list.length)})</div>
+          <div class="search-bar">
+            ${icon("search")}
+            <input id="search-users" placeholder="جستجوی نام، نام کاربری یا تلفن..." value="${esc(searchQuery.users || "")}" oninput="onSearch('users', this.value)">
+          </div>
         </div>
-        <div class="table-wrapper">
-          <table>
-            <thead><tr><th>نام</th><th>نام کاربری</th><th>نقش</th><th>شعبه</th><th>دسترسی‌ها</th><th>عملیات</th></tr></thead>
-            <tbody>
-              ${cache.users.map(u => `
-                <tr>
-                  <td><b>${esc(u.name)}</b></td>
-                  <td dir="ltr">${esc(u.username)}</td>
-                  <td><span class="badge-tag sky">${u.role === "site" ? "کاربر سایت (غیرفعال)" : esc(u.role)}</span></td>
-                  <td>${u.branch === "all" ? "همه شعب" : (u.branch === "gonbad" ? "گنبدکاووس" : "مینودشت")}</td>
-                  <td style="font-size:11.5px;">${u.role === "manager" ? "دسترسی کامل" : ((u.permissions || []).map(k => (PERMS_LIST.find(x => x.key === k) || {}).title || k).join("، ") || "پنل شخصی")}</td>
-                  <td style="white-space:nowrap;">
+
+        ${list.length ? `
+          <div class="staff-grid">
+            ${list.map(u => {
+              const perms = u.role === "manager"
+                ? [`<span class="badge-tag indigo">دسترسی کامل سیستم</span>`]
+                : ((u.permissions || []).length
+                  ? (u.permissions || []).map(k => `<span class="badge-tag sky">${esc((PERMS_LIST.find(x => x.key === k) || {}).title || k)}</span>`)
+                  : [`<span class="badge-tag amber">بدون دسترسی بخشی</span>`]);
+              return `
+                <div class="staff-card">
+                  <div class="staff-card-top">
+                    <div style="min-width:0;">
+                      <div style="font-size:14px; font-weight:800;">${esc(u.name || u.username)}</div>
+                      <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                        <span dir="ltr">@${esc(u.username)}</span>
+                        ${u.phone ? ` · <span dir="ltr">${esc(u.phone)}</span>` : ""}
+                      </div>
+                    </div>
+                    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+                      <span class="badge-tag ${u.role === "manager" ? "indigo" : "emerald"}">${esc(roleLabel(u.role))}</span>
+                      <span class="badge-tag sky">${esc(branchLabel(u.branch))}</span>
+                    </div>
+                  </div>
+                  <div class="staff-perms">${perms.join("")}</div>
+                  <div class="staff-card-actions">
                     ${u.username !== "amiri" ? `
-                      <button class="btn btn-sm btn-glass" onclick="openEditUser('${esc(u.username)}')" title="ویرایش">${icon("edit-3")} ویرایش</button>
-                      <button class="btn btn-sm btn-rose" onclick="deleteUserDoc('${esc(u.username)}')" title="حذف">${icon("trash-2")}</button>
-                    ` : `<span class="badge-tag indigo">مدیر ارشد</span>`}
-                  </td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        </div>
+                      <button class="btn btn-sm btn-glass" onclick="openEditUser(${jsStr(u.username)})">${icon("edit-3")} ویرایش دسترسی</button>
+                      <button class="btn btn-sm btn-rose" onclick="deleteUserDoc(${jsStr(u.username)})" title="حذف">${icon("trash-2")}</button>
+                    ` : `<span class="badge-tag indigo">مدیر ارشد (محافظت‌شده)</span>`}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : `<div style="text-align:center; padding:24px; color:var(--text-muted);">ادمینی با این مشخصات یافت نشد.</div>`}
       </div>
 
       <details class="glass-accordion">
         <summary>
-          <span class="acc-title">${icon("plus")} افزودن کارمند یا ادمین جدید</span>
+          <span class="acc-title">${icon("plus")} افزودن ادمین یا مدیر جدید</span>
           ${icon("chevron-down", "acc-chevron")}
         </summary>
         <div class="accordion-body">
@@ -2002,7 +2468,7 @@
             <div class="form-group"><label>رمز عبور *</label><input id="u-password" type="password" dir="ltr"></div>
             <div class="form-group">
               <label>نقش</label>
-              <select id="u-role"><option value="admin">ادمین شعبه</option><option value="teacher">مدرس</option><option value="student">هنرجو</option><option value="manager">مدیر کل</option></select>
+              <select id="u-role"><option value="admin" selected>ادمین شعبه</option><option value="manager">مدیر کل</option></select>
             </div>
             <div class="form-group">
               <label>شعبه</label>
@@ -2020,7 +2486,7 @@
               `).join("")}
             </div>
           </div>
-          <button class="btn btn-primary" onclick="addUser()">${icon("check")} ثبت کاربر جدید</button>
+          <button class="btn btn-primary" onclick="addUser()">${icon("check")} ثبت ادمین جدید</button>
         </div>
       </details>
     `;
@@ -2034,7 +2500,7 @@
       <div class="modal-overlay" onclick="closeModal()">
         <div class="modal-content" onclick="event.stopPropagation()">
           <div class="modal-header">
-            <h3>${icon("edit-3", "icon-neon")} ویرایش کارمند: ${esc(u.name)}</h3>
+            <h3>${icon("edit-3", "icon-neon")} ویرایش ادمین: ${esc(u.name)}</h3>
             <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
           </div>
           <div class="form-grid">
@@ -2044,8 +2510,6 @@
               <label>نقش</label>
               <select id="eu-role">
                 <option value="admin" ${u.role === "admin" ? "selected" : ""}>ادمین شعبه</option>
-                <option value="teacher" ${u.role === "teacher" ? "selected" : ""}>مدرس</option>
-                <option value="student" ${u.role === "student" || u.role === "site" ? "selected" : ""}>هنرجو</option>
                 <option value="manager" ${u.role === "manager" ? "selected" : ""}>مدیر کل</option>
               </select>
             </div>
@@ -2067,7 +2531,7 @@
               </label>
             `).join("")}
           </div>
-          <button class="btn btn-primary" style="width:100%;" onclick="saveEditUser('${esc(uname)}')">${icon("check")} ذخیره تغییرات</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveEditUser(${jsStr(uname)})">${icon("check")} ذخیره تغییرات</button>
         </div>
       </div>
     `;
@@ -2080,13 +2544,13 @@
       phone: $("eu-phone").value.trim(),
       role: $("eu-role").value,
       branch: $("eu-branch").value,
-      permissions: $("eu-role").value === "admin" ? perms : []
+      permissions: $("eu-role").value === "admin" ? perms : ["all"]
     };
     const pw = $("eu-pass").value.trim();
     if (pw) payload.password = pw;
-    await Store.api("PATCH", `/users/${uname}`, payload);
+    await Store.api("PATCH", `/users/${encodeURIComponent(uname)}`, payload);
     closeModal();
-    toast("مشخصات کارمند به‌روزرسانی شد.");
+    toast("مشخصات ادمین به‌روزرسانی شد.");
     loadData();
   };
 
@@ -2101,21 +2565,126 @@
     const perms = Array.from(document.querySelectorAll("input[name='u-perm']:checked")).map(el => el.value);
     await Store.api("POST", "/users", {
       name, phone, username, password, role, branch,
-      permissions: role === "admin" ? perms : []
+      permissions: role === "admin" ? perms : ["all"]
     });
-    toast("کارمند با موفقیت اضافه شد.");
+    toast("ادمین جدید با موفقیت اضافه شد.");
     loadData();
   };
 
   window.deleteUserDoc = async function (uname) {
     if (confirm(`آیا از حذف کاربر ${uname} مطمئن هستید؟`)) {
-      await Store.api("DELETE", `/users/${uname}`);
+      await Store.api("DELETE", `/users/${encodeURIComponent(uname)}`);
       toast("کاربر حذف شد.");
       loadData();
     }
   };
 
-  /* ------------------- ۱۰. تنظیمات و پورتال‌ها ------------------- */
+  /* ------------------- ۱۰. تنظیمات مجموعه، تنظیمات شخصی و پورتال‌ها ------------------- */
+  function renderProfile(container) {
+    const roleLabel = { manager: "مدیر کل", admin: "ادمین شعبه", teacher: "مدرس", student: "هنرجو" }[currentUser.role] || currentUser.role;
+    const branchLabel = currentUser.branch === "all" ? "همه شعبات" : (currentUser.branch === "minudasht" ? "مینودشت" : "گنبدکاووس");
+    const theme = document.documentElement.getAttribute("data-theme") || "light";
+
+    container.innerHTML = `
+      <div class="glass-card">
+        <div class="card-header">
+          <div class="card-title">${icon("user")} تنظیمات شخصی و حساب کاربری</div>
+          <span class="badge-tag sky">${esc(roleLabel)} · ${esc(branchLabel)}</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label>نام کاربری</label>
+            <input value="${esc(currentUser.username || "")}" dir="ltr" disabled style="opacity:0.75;">
+          </div>
+          <div class="form-group">
+            <label>نقش و شعبه</label>
+            <input value="${esc(roleLabel)} — ${esc(branchLabel)}" disabled style="opacity:0.75;">
+          </div>
+          <div class="form-group">
+            <label>نام و نام خانوادگی *</label>
+            <input id="prof-name" value="${esc(currentUser.name || "")}" placeholder="نام کامل خود را وارد کنید">
+          </div>
+          <div class="form-group">
+            <label>شماره تماس</label>
+            <input id="prof-phone" type="tel" dir="ltr" value="${esc(currentUser.phone || "")}" placeholder="0911...">
+          </div>
+          <div class="form-group">
+            <label>رمز عبور جدید (در صورت نیاز به تغییر)</label>
+            <input id="prof-pass" type="password" dir="ltr" placeholder="حداقل ۶ کاراکتر" autocomplete="new-password">
+          </div>
+          <div class="form-group">
+            <label>تکرار رمز عبور جدید</label>
+            <input id="prof-pass2" type="password" dir="ltr" placeholder="تکرار رمز عبور" autocomplete="new-password">
+          </div>
+          <div class="form-group">
+            <label>حالت نمایش برنامه</label>
+            <select id="prof-theme" onchange="setThemeMode(this.value)">
+              <option value="light" ${theme === "light" ? "selected" : ""}>روشن (مرواریدی)</option>
+              <option value="dark" ${theme === "dark" ? "selected" : ""}>تاریک (حالت شب)</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="btn btn-primary" onclick="savePersonalSettings()">${icon("check")} ذخیره اطلاعات شخصی</button>
+      </div>
+    `;
+  }
+
+  window.setThemeMode = function (mode) {
+    const next = mode === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("avaye_theme", next);
+    renderHeader();
+  };
+
+  window.savePersonalSettings = async function () {
+    const name = ($("prof-name")?.value || "").trim();
+    const phone = ($("prof-phone")?.value || "").trim();
+    const pass = ($("prof-pass")?.value || "").trim();
+    const pass2 = ($("prof-pass2")?.value || "").trim();
+    if (!name) return toast("نام و نام خانوادگی نمی‌تواند خالی باشد.");
+    if (pass && pass.length < 6) return toast("رمز عبور باید حداقل ۶ کاراکتر باشد.");
+    if (pass !== pass2) return toast("رمز عبور جدید و تکرار آن یکسان نیست.");
+
+    const payload = { name, phone };
+    if (pass) payload.password = pass;
+
+    try {
+      const res = await Store.api("PATCH", "/profile", payload, { silent: true });
+      if (res && res.username) {
+        currentUser = { ...currentUser, ...res };
+        Store.updateSessionUser(res);
+      } else {
+        currentUser = { ...currentUser, name, phone };
+        Store.updateSessionUser({ name, phone });
+      }
+      toast("اطلاعات شخصی با موفقیت ذخیره شد.");
+      if ($("prof-pass")) $("prof-pass").value = "";
+      if ($("prof-pass2")) $("prof-pass2").value = "";
+      renderHeader();
+      renderDrawer();
+    } catch (e) {
+      if (currentUser && currentUser.role === "manager") {
+        try {
+          const updated = await Store.api("PATCH", `/users/${encodeURIComponent(currentUser.username)}`, payload);
+          currentUser = { ...currentUser, ...(updated || { name, phone }) };
+          Store.updateSessionUser(currentUser);
+          toast("اطلاعات شخصی در سرور ذخیره شد.");
+          if ($("prof-pass")) $("prof-pass").value = "";
+          if ($("prof-pass2")) $("prof-pass2").value = "";
+          renderHeader();
+          renderDrawer();
+          return;
+        } catch (err2) {
+          toast(err2.message || "خطا در ذخیره اطلاعات");
+          return;
+        }
+      }
+      toast(e.message || "برای ذخیره اطلاعات شخصی این نقش، مسیر /api/profile باید روی سرور سایت فعال باشد.");
+    }
+  };
+
   function renderSettings(container) {
     container.innerHTML = `
       <div class="glass-card">
@@ -2627,6 +3196,10 @@
 
   async function init() {
     document.documentElement.setAttribute("data-theme", localStorage.getItem("avaye_theme") || "light");
+    const modalCont = $("modal-container");
+    if (modalCont && typeof MutationObserver !== "undefined") {
+      new MutationObserver(() => enhanceSelects(modalCont)).observe(modalCont, { childList: true });
+    }
     const initial = await Store.init();
     currentUser = initial.user;
     settings = initial.settings;
