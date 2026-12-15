@@ -31,13 +31,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK and Build Tools
+      - name: Configure Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
+          ANDROID_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_ROOT" >> $GITHUB_ENV
+          SDKMANAGER=$(find "$ANDROID_ROOT/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
 
       - name: Setup Rust with Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -58,8 +61,8 @@ jobs:
           echo "Found unsigned APK: $UNSIGNED"
           test -n "$UNSIGNED"
           keytool -genkeypair -v -keystore release.keystore -alias avaye -keyalg RSA -keysize 2048 -validity 10000 -storepass avaye1234 -keypass avaye1234 -dname "CN=AvayeParsian, OU=App, O=AmiriMusic, L=Gonbad, C=IR"
-          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | head -n 1)
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$ZIPALIGN" -f -p 4 "$UNSIGNED" aligned.apk
           "$APKSIGNER" sign --ks release.keystore --ks-pass pass:avaye1234 --key-pass pass:avaye1234 --out AvayeParsian-android.apk aligned.apk
           "$APKSIGNER" verify AvayeParsian-android.apk
