@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>گالری و آموزشگاه موسیقی امیری | آوای پارسیان</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#f8fafc">
+  <meta name="description" content="سامانه جامع مدیریت آموزشگاه موسیقی و گالری ساز امیری (آوای پارسیان)">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <header class="app-header" id="app-header"></header>
+
+  <div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
+  <aside class="app-drawer" id="app-drawer" aria-label="منوی ناوبری"></aside>
+
+  <main class="app-main" id="app-main">
+    <div class="loading-state">در حال بارگذاری سامانه...</div>
+  </main>
+
+  <div id="toast"></div>
+  <div id="modal-container"></div>
+  <div id="loading-overlay" class="loading-overlay" aria-hidden="true">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <div id="loading-text">در حال پردازش و ثبت تغییرات...</div>
+    </div>
+  </div>
+
+  <script src="xlsx.full.min.js"></script>
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

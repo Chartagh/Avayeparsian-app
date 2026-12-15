@@ -1,0 +1,24 @@
+[package]
+name = "avaye-parsian"
+version = "0.5.1"
+description = "سامانه جامع مدیریت آموزشگاه موسیقی و فروشگاه ساز امیری (آوای پارسیان)"
+authors = ["Avaye Parsian"]
+edition = "2021"
+
+[lib]
+name = "avaye_parsian_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = "0.4"
+scrypt = "0.11"
+rand = "0.8"
+hex = "0.4"
+subtle = "2"
