@@ -388,7 +388,7 @@ pub fn seed_initial_data(conn: &Connection) -> Result<(), String> {
         "gonbad",
         json!({
             "id": "s_aryan",
-            "code": "AP10001",
+            "code": "2031234567",
             "status": "paid",
             "name": "آرین کاظمی",
             "phone": "09115678901",
@@ -413,7 +413,7 @@ pub fn seed_initial_data(conn: &Connection) -> Result<(), String> {
         "minudasht",
         json!({
             "id": "s_sara",
-            "code": "AP10002",
+            "code": "2049876543",
             "status": "paid",
             "name": "سارا محمدی",
             "phone": "09116789012",
@@ -438,7 +438,7 @@ pub fn seed_initial_data(conn: &Connection) -> Result<(), String> {
         "gonbad",
         json!({
             "id": "s_ali",
-            "code": "AP10003",
+            "code": "2037654321",
             "status": "paid",
             "name": "علی شمس‌آبادی",
             "phone": "09117891234",
@@ -463,7 +463,7 @@ pub fn seed_initial_data(conn: &Connection) -> Result<(), String> {
         "minudasht",
         json!({
             "id": "s_neda",
-            "code": "AP10004",
+            "code": "2041122334",
             "status": "paid",
             "name": "ندا حسینی راد",
             "phone": "09118991200",

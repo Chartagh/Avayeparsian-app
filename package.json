@@ -1,6 +1,6 @@
 {
   "name": "avaye-parsian-app",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "description": "سامانه جامع مدیریت آموزشگاه موسیقی و فروشگاه ساز امیری (آوای پارسیان)",
   "scripts": {

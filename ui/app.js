@@ -1,6 +1,6 @@
 // app.js - رابط کاربری گلسمورفیسم، فونت ایران‌سنس، آیکون‌های لوسید و منوی همبرگری
 (function () {
-  const APP_VERSION = "v0.6.1";
+  const APP_VERSION = "v0.7.0";
   let currentUser = null;
   let settings = {};
   let currentTab = "dash";
@@ -10,6 +10,7 @@
   let openDrawerGroups = {};
   let loadingCount = 0;
   let attState = { tid: "", cid: "", year: 0, month: 0, date: "" };
+  let prodFilter = { cat: "all", stock: "all", branch: "all", sort: "newest" };
   let activeSelectPortal = null;
 
   let cache = {
@@ -78,7 +79,15 @@
     "map-pin": '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
     "credit-card": '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>',
     "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
-    "trending-up": '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>'
+    "trending-up": '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+    "layers": '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    "alert-triangle": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    "arrow-up-down": '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+    "eye": '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    "minus": '<path d="M5 12h14"/>',
+    "history": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    "tag": '<path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/>',
+    "file-spreadsheet": '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/>'
   };
 
   function icon(name, extraClass = "") {
@@ -659,7 +668,7 @@
           title: "فروشگاه و گالری ساز",
           items: [
             { id: "sales", icon: "shopping-bag", title: "فروشگاه و فاکتورها", count: cache.sales.length },
-            { id: "products", icon: "package", title: "انبار و موجودی سازها", count: cache.products.length },
+            { id: "products", icon: "package", title: "مدیریت محصولات و انبار", count: cache.products.length },
             { id: "crm", icon: "users", title: "مشتریان و پیگیری", count: cache.customers.length }
           ]
         },
@@ -685,7 +694,7 @@
       if (canAccess("attendance")) acad.push({ id: "attendance", icon: "check-square", title: "حضور و غیاب" });
       if (canAccess("sales")) {
         shop.push({ id: "sales", icon: "shopping-bag", title: "فروشگاه ساز", count: cache.sales.length });
-        shop.push({ id: "products", icon: "package", title: "انبار سازها", count: cache.products.length });
+        shop.push({ id: "products", icon: "package", title: "مدیریت محصولات", count: cache.products.length });
       }
       if (canAccess("crm")) shop.push({ id: "crm", icon: "users", title: "مشتریان و CRM", count: cache.customers.length });
 
@@ -985,12 +994,19 @@
         <div class="glass-card">
           <div class="card-header">
             <div class="card-title">${icon("package")} کالاهای موجود در گالری</div>
+            ${(() => {
+              const lowCnt = cache.products.filter(p => (Number(p.stock) || 0) <= (p.minStock !== undefined && p.minStock !== "" ? Number(p.minStock) : 2)).length;
+              return lowCnt > 0 ? `<button class="btn btn-sm btn-rose" onclick="switchTab('products')">${icon("alert-triangle")} ${fa(lowCnt)} هشدار موجودی</button>` : "";
+            })()}
           </div>
           <div style="display:flex; flex-direction:column; gap:8px;">
             ${cache.products.slice(0, 5).map(p => `
-              <div style="display:flex; justify-content:space-between; align-items:center; background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle); padding:9px 12px; border-radius:var(--radius-md);">
+              <div style="display:flex; justify-content:space-between; align-items:center; background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle); padding:9px 12px; border-radius:var(--radius-md); gap:8px;">
                 <span style="font-size:12.5px; font-weight:700;">${esc(p.name)}</span>
-                <span class="badge-tag sky">${fa(p.sellPrice)} تومان</span>
+                <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+                  <span class="badge-tag ${(Number(p.stock) || 0) <= 0 ? "rose" : ((Number(p.stock) || 0) <= (Number(p.minStock) || 2) ? "amber" : "emerald")}">${fa(p.stock)} ${esc(p.unit || "عدد")}</span>
+                  <span class="badge-tag sky">${fa(p.sellPrice)} تومان</span>
+                </div>
               </div>
             `).join("") || `<div style="color:var(--text-muted); font-size:13px;">محصولی ثبت نشده است.</div>`}
           </div>
@@ -1001,14 +1017,25 @@
 
   /* ------------------- ۲. هنرجویان (جدول بالا + نوار بازشو ثبت‌نام در پایین) ------------------- */
   /* ------------------- ۲. هنرجویان (متصل به جداول آموزشگاه سایت) ------------------- */
+  function getStudentCode(s) {
+    if (!s || s.status === "pre" || s.status === "manual") return "";
+    const nidDigits = toLatinDigits(String(s.nid || "")).replace(/\D/g, "");
+    if (/^\d{10}$/.test(nidDigits)) return nidDigits;
+    const rawCode = String(s.code || "").trim();
+    if (rawCode && !/^AP\d+$/i.test(rawCode)) return rawCode;
+    return "";
+  }
+
   function renderStudents(container) {
     const classes = cache.classes;
     const list = filterList(cache.students, "students", ["name", "phone", "nid", "code", "branch", "slotLabel"]);
     const curMonth = getJalaliMonthKey(todayIso());
     const statusBadge = (s) => {
-      if (s.status === "pre") return `<span class="badge-tag amber">پیش‌ثبت‌نام</span>`;
+      if (s.status === "pre") return `<span class="badge-tag amber">پیش‌ثبت‌نام · در انتظار صدور</span>`;
       if (s.status === "manual") return `<span class="badge-tag indigo">رزرو دستی</span>`;
-      return `<span class="badge-tag sky">${esc(s.code || "قطعی")}</span>`;
+      const stuCode = getStudentCode(s);
+      if (stuCode) return `<span class="badge-tag sky" dir="ltr">${esc(stuCode)}</span>`;
+      return `<span class="badge-tag amber">قطعی · نیازمند کد ملی</span>`;
     };
 
     container.innerHTML = `
@@ -1019,14 +1046,17 @@
             <button class="btn btn-sm btn-glass" onclick="openExcelImportModal('students')">${icon("upload")} ورود از اکسل</button>
             <div class="search-bar">
               ${icon("search")}
-              <input id="search-students" placeholder="جستجوی نام، کد هنرجویی، تلفن یا کد ملی..." value="${esc(searchQuery.students || "")}" oninput="onSearch('students', this.value)">
+              <input id="search-students" placeholder="جستجوی نام، کد هنرجویی (کد ملی) یا تلفن..." value="${esc(searchQuery.students || "")}" oninput="onSearch('students', this.value)">
             </div>
           </div>
+        </div>
+        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px; padding:8px 12px; border-radius:var(--radius-sm); background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle);">
+          کد هنرجویی هر فرد برابر <b>کد ملی</b> او است؛ برای هنرجویان «پیش‌ثبت‌نام»، کد هنرجویی پس از قطعی شدن ثبت‌نام صادر می‌شود.
         </div>
         <div class="table-wrapper">
           <table>
             <thead>
-              <tr><th>نام هنرجو</th><th>کد / وضعیت</th><th>شماره تماس</th><th>کلاس و ساعت</th><th>شهریه</th><th>وضعیت این ماه</th><th>شعبه</th><th>عملیات</th></tr>
+              <tr><th>نام هنرجو</th><th>کد هنرجویی (کد ملی)</th><th>شماره تماس</th><th>کلاس و ساعت</th><th>شهریه</th><th>وضعیت این ماه</th><th>شعبه</th><th>عملیات</th></tr>
             </thead>
             <tbody>
               ${list.length ? list.map(s => {
@@ -1083,9 +1113,12 @@
             <div class="form-group"><label>شهریه ماهانه (تومان) *</label><input id="st-fee" type="number" placeholder="۲۰۰۰۰۰۰"></div>
             <div class="form-group">
               <label>وضعیت ثبت‌نام</label>
-              <select id="st-status"><option value="paid">ثبت‌نام قطعی</option><option value="pre">پیش‌ثبت‌نام</option></select>
+              <select id="st-status" onchange="onStudentStatusChange('st-status','st-nid-label')">
+                <option value="paid">ثبت‌نام قطعی (کد ملی = کد هنرجویی)</option>
+                <option value="pre">پیش‌ثبت‌نام (صدور کد پس از قطعی شدن)</option>
+              </select>
             </div>
-            <div class="form-group"><label>کد ملی</label><input id="st-nid" type="tel" dir="ltr" placeholder="۱۰ رقم"></div>
+            <div class="form-group"><label id="st-nid-label">کد ملی (کد هنرجویی) *</label><input id="st-nid" type="tel" maxlength="10" dir="ltr" placeholder="۱۰ رقم کد ملی"></div>
             <div class="form-group"><label>نام پدر</label><input id="st-father" placeholder="نام پدر"></div>
             <div class="form-group"><label>تاریخ تولد (شمسی)</label><input id="st-birth" placeholder="1385/04/12"></div>
             <div class="form-group"><label>موبایل ولی</label><input id="st-pphone" type="tel" dir="ltr" placeholder="0911..."></div>
@@ -1128,27 +1161,41 @@
     if (opt && opt.dataset.fee) $("st-fee").value = opt.dataset.fee;
   };
 
+  window.onStudentStatusChange = function (statusId, labelId) {
+    const status = $(statusId)?.value || "paid";
+    const lbl = $(labelId);
+    if (!lbl) return;
+    lbl.textContent = status === "pre"
+      ? "کد ملی (اختیاری در پیش‌ثبت‌نام)"
+      : "کد ملی (کد هنرجویی) *";
+  };
+
   window.addStudent = async function () {
     const name = $("st-name").value.trim();
-    const phone = $("st-phone").value.trim();
+    const phone = toLatinDigits($("st-phone").value.trim());
     const cid = $("st-class").value;
     const fee = +$("st-fee").value || 0;
+    const status = $("st-status")?.value || "paid";
+    const nid = toLatinDigits($("st-nid").value.trim()).replace(/\D/g, "");
     if (!name || !cid) return toast("نام هنرجو و کلاس الزامی است.");
+    if (status === "paid" && !nid) return toast("برای ثبت‌نام قطعی، وارد کردن کد ملی (کد هنرجویی) الزامی است.");
+    if (nid && !isValidNid(nid)) return toast("کد ملی واردشده ۱۰ رقمی و معتبر نیست.");
     const cls = cache.classes.find(k => k.id === cid) || {};
     const branchKey = cls.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
     await Store.api("POST", "/c/students", {
       name, phone, cid, fee,
-      status: $("st-status")?.value || "paid",
+      status,
+      code: status === "paid" ? nid : "",
       slotKey: $("st-slot")?.value || "",
-      nid: $("st-nid").value.trim(),
+      nid,
       father: $("st-father").value.trim(),
-      birth: $("st-birth").value.trim(),
-      parentPhone: $("st-pphone")?.value.trim() || "",
+      birth: toLatinDigits($("st-birth").value.trim()),
+      parentPhone: toLatinDigits($("st-pphone")?.value.trim() || ""),
       address: $("st-addr").value.trim(),
       branchKey,
       branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
     });
-    toast("هنرجو با موفقیت در سایت و اپ ثبت شد.");
+    toast(status === "pre" ? "پیش‌ثبت‌نام ثبت شد؛ کد هنرجویی پس از قطعی شدن صادر می‌شود." : `هنرجو با کد هنرجویی ${nid} ثبت شد.`);
     loadData();
   };
 
@@ -1162,6 +1209,10 @@
           <div class="modal-header">
             <h3>${icon("edit-3", "icon-neon")} ویرایش هنرجو: ${esc(s.name)}</h3>
             <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div class="stu-code-preview" id="es-code-preview">
+            <span>کد هنرجویی فعلی:</span>
+            <b dir="ltr">${s.status === "pre" ? "در انتظار صدور (پیش‌ثبت‌نام)" : esc(getStudentCode(s) || "نیازمند ثبت کد ملی")}</b>
           </div>
           <div class="form-grid">
             <div class="form-group"><label>نام و نام خانوادگی</label><input id="es-name" value="${esc(s.name)}"></div>
@@ -1180,14 +1231,14 @@
             ${s.source !== "manual" ? `
               <div class="form-group">
                 <label>وضعیت</label>
-                <select id="es-status">
+                <select id="es-status" onchange="updateEditStudentCodePreview()">
                   <option value="paid" ${s.status === "paid" ? "selected" : ""}>قطعی</option>
                   <option value="pre" ${s.status === "pre" ? "selected" : ""}>پیش‌ثبت‌نام</option>
                 </select>
               </div>
             ` : `<input type="hidden" id="es-status" value="manual">`}
             <div class="form-group"><label>نام پدر</label><input id="es-father" value="${esc(s.father || "")}"></div>
-            <div class="form-group"><label>کد ملی</label><input id="es-nid" dir="ltr" value="${esc(s.nid || "")}"></div>
+            <div class="form-group"><label>کد ملی (کد هنرجویی)</label><input id="es-nid" maxlength="10" dir="ltr" value="${esc(s.nid || "")}" oninput="updateEditStudentCodePreview()"></div>
             <div class="form-group"><label>تاریخ تولد</label><input id="es-birth" value="${esc(s.birth || "")}"></div>
             <div class="form-group"><label>موبایل ولی</label><input id="es-pphone" dir="ltr" value="${esc(s.parentPhone || "")}"></div>
             <div class="form-group" style="grid-column:1/-1;"><label>آدرس / یادداشت</label><input id="es-addr" value="${esc(s.address || "")}"></div>
@@ -1199,24 +1250,40 @@
     loadSlotOptions("es-slot", s.cid, curSlotKey);
   };
 
+  window.updateEditStudentCodePreview = function () {
+    const box = $("es-code-preview");
+    if (!box) return;
+    const status = $("es-status")?.value || "paid";
+    const nid = toLatinDigits($("es-nid")?.value || "").replace(/\D/g, "");
+    const b = box.querySelector("b");
+    if (!b) return;
+    if (status === "pre") b.textContent = "در انتظار صدور (پیش‌ثبت‌نام)";
+    else if (/^\d{10}$/.test(nid)) b.textContent = nid;
+    else b.textContent = "نیازمند ثبت کد ملی ۱۰ رقمی";
+  };
+
   window.saveEditStudent = async function (id) {
+    const nid = toLatinDigits($("es-nid").value.trim()).replace(/\D/g, "");
+    const stVal = $("es-status")?.value || "paid";
+    if (stVal === "paid" && !nid) return toast("برای قطعی شدن ثبت‌نام، وارد کردن کد ملی (کد هنرجویی) الزامی است.");
+    if (nid && !isValidNid(nid)) return toast("کد ملی واردشده ۱۰ رقمی و معتبر نیست.");
     const payload = {
       name: $("es-name").value.trim(),
-      phone: $("es-phone").value.trim(),
+      phone: toLatinDigits($("es-phone").value.trim()),
       cid: $("es-cid").value,
       slotKey: $("es-slot") ? $("es-slot").value : "",
       fee: +$("es-fee").value || 0,
       father: $("es-father").value.trim(),
-      nid: $("es-nid").value.trim(),
-      birth: $("es-birth")?.value.trim() || "",
-      parentPhone: $("es-pphone")?.value.trim() || "",
+      nid,
+      code: stVal === "paid" ? nid : "",
+      birth: toLatinDigits($("es-birth")?.value.trim() || ""),
+      parentPhone: toLatinDigits($("es-pphone")?.value.trim() || ""),
       address: $("es-addr")?.value.trim() || ""
     };
-    const stVal = $("es-status")?.value;
     if (stVal && stVal !== "manual") payload.status = stVal;
     await Store.api("PATCH", `/c/students/${id}`, payload);
     closeModal();
-    toast("اطلاعات هنرجو در سایت و اپ به‌روزرسانی شد.");
+    toast(stVal === "pre" ? "اطلاعات پیش‌ثبت‌نام به‌روزرسانی شد." : `اطلاعات هنرجو (کد: ${nid}) به‌روزرسانی شد.`);
     loadData();
   };
 
@@ -1893,106 +1960,822 @@
     await loadData();
   };
 
-  /* ------------------- ۶. فروشگاه و انبار ساز ------------------- */
+  /* ------------------- ۶. مدیریت جامع محصولات، انبار و قیمت‌گذاری ------------------- */
+  function getProductCategories() {
+    const base = Array.isArray(settings.productCategories) ? settings.productCategories : [];
+    const fromProds = cache.products.map(p => String(p.cat || "").trim()).filter(Boolean);
+    return Array.from(new Set([...base, ...fromProds]));
+  }
+
+  function prodMinStock(p) {
+    const n = Number(p?.minStock);
+    return Number.isFinite(n) && n >= 0 && p?.minStock !== "" && p?.minStock !== null && p?.minStock !== undefined ? n : 2;
+  }
+
+  function prodStockState(p) {
+    if (p.status === "inactive") return { key: "inactive", label: "توقف فروش", badge: "indigo" };
+    const st = Number(p.stock) || 0;
+    const min = prodMinStock(p);
+    if (st <= 0 || p.status === "out") return { key: "out", label: "ناموجود", badge: "rose" };
+    if (st <= min) return { key: "low", label: "رو به اتمام", badge: "amber" };
+    return { key: "in", label: "موجود", badge: "emerald" };
+  }
+
+  function prodProfitStats(buyPrice, sellPrice) {
+    const b = Number(buyPrice) || 0;
+    const s = Number(sellPrice) || 0;
+    const profit = s - b;
+    const pct = b > 0 ? Math.round((profit / b) * 100) : (s > 0 ? 100 : 0);
+    return { buy: b, sell: s, profit, pct };
+  }
+
+  function suggestProductSku(catName) {
+    const map = {
+      "گیتار": "GTR",
+      "پیانو و کیبورد": "PNO",
+      "سازهای سنتی و زهی": "STR",
+      "سازهای کوبه‌ای": "PRC",
+      "ویولن و زهی آرشه‌ای": "VLN",
+      "کالیمبا و ملودیکا": "KLM",
+      "لوازم جانبی و قطعات": "ACC",
+      "کتاب‌ها و متدهای آموزشی": "BOK"
+    };
+    const prefix = map[catName] || "PRD";
+    const num = String(Math.floor(100 + Math.random() * 900));
+    const existing = new Set(cache.products.map(p => String(p.code || "").toUpperCase()));
+    let candidate = `${prefix}-${num}`;
+    let guard = 0;
+    while (existing.has(candidate) && guard < 20) {
+      candidate = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+      guard++;
+    }
+    return candidate;
+  }
+
+  function appendStockLog(product, type, delta, oldStock, newStock, note) {
+    const hist = Array.isArray(product?.stockHistory) ? product.stockHistory.slice(-39) : [];
+    hist.push({
+      at: new Date().toISOString(),
+      date: todayIso(),
+      type,
+      delta,
+      oldStock,
+      newStock,
+      by: currentUser?.name || currentUser?.username || "کاربر",
+      note: String(note || "").trim()
+    });
+    return hist;
+  }
+
   function renderProducts(container) {
-    const list = filterList(cache.products, "products", ["name", "cat", "code", "branch"]);
+    const allProds = cache.products || [];
+    const cats = getProductCategories();
+    const isMgr = currentUser && (currentUser.role === "manager" || currentUser.branch === "all");
+
+    const branchScoped = isMgr && prodFilter.branch !== "all"
+      ? allProds.filter(p => p.branchKey === prodFilter.branch)
+      : allProds;
+
+    const totalSkus = branchScoped.length;
+    const totalUnits = branchScoped.reduce((acc, p) => acc + Math.max(0, Number(p.stock) || 0), 0);
+    const totalBuyVal = branchScoped.reduce((acc, p) => acc + (Math.max(0, Number(p.stock) || 0) * (Number(p.buyPrice) || 0)), 0);
+    const totalSellVal = branchScoped.reduce((acc, p) => acc + (Math.max(0, Number(p.stock) || 0) * (Number(p.sellPrice) || 0)), 0);
+    const totalPotentialProfit = totalSellVal - totalBuyVal;
+    const lowOrOutCount = branchScoped.filter(p => {
+      const k = prodStockState(p).key;
+      return k === "low" || k === "out";
+    }).length;
+    const outCount = branchScoped.filter(p => prodStockState(p).key === "out").length;
+
+    let list = filterList(branchScoped, "products", ["name", "cat", "code", "barcode", "brand", "supplier", "branch", "description"]);
+    if (prodFilter.cat !== "all") list = list.filter(p => (p.cat || "") === prodFilter.cat);
+    if (prodFilter.stock === "in") list = list.filter(p => prodStockState(p).key === "in");
+    else if (prodFilter.stock === "low") list = list.filter(p => prodStockState(p).key === "low");
+    else if (prodFilter.stock === "out") list = list.filter(p => prodStockState(p).key === "out");
+    else if (prodFilter.stock === "alert") list = list.filter(p => ["low", "out"].includes(prodStockState(p).key));
+    else if (prodFilter.stock === "inactive") list = list.filter(p => prodStockState(p).key === "inactive");
+
+    list = [...list].sort((a, b) => {
+      switch (prodFilter.sort) {
+        case "name": return String(a.name || "").localeCompare(String(b.name || ""), "fa");
+        case "stock_asc": return (Number(a.stock) || 0) - (Number(b.stock) || 0);
+        case "stock_desc": return (Number(b.stock) || 0) - (Number(a.stock) || 0);
+        case "price_asc": return (Number(a.sellPrice) || 0) - (Number(b.sellPrice) || 0);
+        case "price_desc": return (Number(b.sellPrice) || 0) - (Number(a.sellPrice) || 0);
+        case "profit_desc":
+          return ((Number(b.sellPrice) || 0) - (Number(b.buyPrice) || 0)) - ((Number(a.sellPrice) || 0) - (Number(a.buyPrice) || 0));
+        default: return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      }
+    });
+
+    const profitCellHtml = (p) => {
+      const pf = prodProfitStats(p.buyPrice, p.sellPrice);
+      if (pf.buy <= 0) return `<span style="color:var(--text-muted); font-size:11.5px;">ثبت نشده</span>`;
+      const cls = pf.profit > 0 ? "emerald" : (pf.profit < 0 ? "rose" : "amber");
+      return `<div><b style="color:var(--${cls});">${pf.profit >= 0 ? "" : "−"}${fa(Math.abs(pf.profit))}</b> <span class="badge-tag ${cls}" style="font-size:10px; padding:1px 6px;" dir="ltr">${pf.pct}%</span></div>`;
+    };
+
+    const stockCtrlHtml = (p) => {
+      const st = Number(p.stock) || 0;
+      const state = prodStockState(p);
+      return `
+        <div class="prod-stock-ctrl">
+          <button class="prod-qty-btn" onclick="quickAdjustProductStock(${jsStr(p.id)}, -1)" ${st <= 0 ? "disabled" : ""} title="کاهش ۱ عدد">${icon("minus")}</button>
+          <span class="badge-tag ${state.badge}" title="${esc(state.label)}">${fa(st)} ${esc(p.unit || "عدد")}</span>
+          <button class="prod-qty-btn" onclick="quickAdjustProductStock(${jsStr(p.id)}, 1)" title="افزایش ۱ عدد">${icon("plus")}</button>
+        </div>
+      `;
+    };
+
+    const renderResetBtn = (prodFilter.cat !== "all" || prodFilter.stock !== "all" || prodFilter.branch !== "all" || (searchQuery.products || "").trim() !== "");
+
     container.innerHTML = `
-      <div class="glass-card">
-        <div class="card-header">
-          <div class="card-title">${icon("package")} موجودی انبار سازها (${fa(list.length)})</div>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button class="btn btn-sm btn-glass" onclick="openExcelImportModal('products')">${icon("upload")} ورود از اکسل</button>
-            <div class="search-bar">
-              ${icon("search")}
-              <input id="search-products" placeholder="جستجوی نام ساز یا دسته‌بندی..." value="${esc(searchQuery.products || "")}" oninput="onSearch('products', this.value)">
-            </div>
+      <div class="prod-kpi-grid">
+        <div class="prod-kpi-card clickable ${prodFilter.stock === "all" ? "active" : ""}" onclick="setProdFilter('stock', 'all')">
+          <div class="stat-icon sky">${icon("package")}</div>
+          <div>
+            <div class="stat-label">تنوع محصولات (SKU)</div>
+            <div class="stat-value">${fa(totalSkus)} کالا</div>
+            <div class="prod-kpi-sub">${fa(cats.length)} دسته‌بندی فعال</div>
           </div>
         </div>
-        <div class="table-wrapper">
+        <div class="prod-kpi-card">
+          <div class="stat-icon indigo">${icon("layers")}</div>
+          <div>
+            <div class="stat-label">مجموع موجودی انبار</div>
+            <div class="stat-value">${fa(totalUnits)} واحد</div>
+            <div class="prod-kpi-sub">${fa(outCount)} کالای ناموجود</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card">
+          <div class="stat-icon amber">${icon("credit-card")}</div>
+          <div>
+            <div class="stat-label">ارزش خرید انبار</div>
+            <div class="stat-value">${fa(totalBuyVal)}</div>
+            <div class="prod-kpi-sub">تومان (بهای تمام‌شده)</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card">
+          <div class="stat-icon emerald">${icon("trending-up")}</div>
+          <div>
+            <div class="stat-label">ارزش فروش انبار</div>
+            <div class="stat-value">${fa(totalSellVal)}</div>
+            <div class="prod-kpi-sub">سود بالقوه: ${fa(totalPotentialProfit)} تومان</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card clickable ${prodFilter.stock === "alert" ? "active" : ""}" onclick="setProdFilter('stock', prodFilter.stock === 'alert' ? 'all' : 'alert')">
+          <div class="stat-icon ${lowOrOutCount > 0 ? "rose" : "emerald"}">${icon(lowOrOutCount > 0 ? "alert-triangle" : "check-circle")}</div>
+          <div>
+            <div class="stat-label">هشدار موجودی</div>
+            <div class="stat-value">${fa(lowOrOutCount)} کالا</div>
+            <div class="prod-kpi-sub">${lowOrOutCount > 0 ? "کلیک برای فیلتر" : "همه کالاها کافی هستند"}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card">
+        <div class="card-header">
+          <div class="card-title">${icon("package")} مدیریت محصولات و انبار (${fa(list.length)} از ${fa(allProds.length)})</div>
+          <div class="prod-header-actions">
+            <button class="btn btn-sm btn-primary" onclick="openProductModal('')">${icon("plus")} افزودن محصول</button>
+            <button class="btn btn-sm btn-glass" onclick="openProductCategoriesModal()">${icon("layers")} دسته‌بندی‌ها</button>
+            <button class="btn btn-sm btn-glass" onclick="exportProductsExcel()">${icon("file-spreadsheet")} خروجی اکسل</button>
+            <button class="btn btn-sm btn-glass" onclick="openExcelImportModal('products')">${icon("upload")} ورود از اکسل</button>
+          </div>
+        </div>
+
+        <div class="prod-toolbar">
+          <div class="search-bar" style="min-width:0; width:100%;">
+            ${icon("search")}
+            <input id="search-products" placeholder="جستجوی نام، برند، کد کالا، بارکد یا تامین‌کننده..." value="${esc(searchQuery.products || "")}" oninput="onSearch('products', this.value)">
+          </div>
+          <select id="pf-cat" onchange="setProdFilter('cat', this.value)">
+            <option value="all" ${prodFilter.cat === "all" ? "selected" : ""}>همه دسته‌بندی‌ها</option>
+            ${cats.map(c => `<option value="${esc(c)}" ${prodFilter.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+          <select id="pf-stock" onchange="setProdFilter('stock', this.value)">
+            <option value="all" ${prodFilter.stock === "all" ? "selected" : ""}>همه وضعیت‌های موجودی</option>
+            <option value="in" ${prodFilter.stock === "in" ? "selected" : ""}>موجود</option>
+            <option value="low" ${prodFilter.stock === "low" ? "selected" : ""}>رو به اتمام</option>
+            <option value="out" ${prodFilter.stock === "out" ? "selected" : ""}>ناموجود</option>
+            <option value="alert" ${prodFilter.stock === "alert" ? "selected" : ""}>هشدار (ناموجود و رو به اتمام)</option>
+            <option value="inactive" ${prodFilter.stock === "inactive" ? "selected" : ""}>توقف فروش</option>
+          </select>
+          ${isMgr ? `
+            <select id="pf-branch" onchange="setProdFilter('branch', this.value)">
+              <option value="all" ${prodFilter.branch === "all" ? "selected" : ""}>همه شعبات</option>
+              <option value="gonbad" ${prodFilter.branch === "gonbad" ? "selected" : ""}>گنبدکاووس</option>
+              <option value="minudasht" ${prodFilter.branch === "minudasht" ? "selected" : ""}>مینودشت</option>
+            </select>
+          ` : ""}
+          <select id="pf-sort" onchange="setProdFilter('sort', this.value)">
+            <option value="newest" ${prodFilter.sort === "newest" ? "selected" : ""}>مرتب‌سازی: جدیدترین</option>
+            <option value="name" ${prodFilter.sort === "name" ? "selected" : ""}>نام (الفبا)</option>
+            <option value="stock_asc" ${prodFilter.sort === "stock_asc" ? "selected" : ""}>کمترین موجودی</option>
+            <option value="stock_desc" ${prodFilter.sort === "stock_desc" ? "selected" : ""}>بیشترین موجودی</option>
+            <option value="price_desc" ${prodFilter.sort === "price_desc" ? "selected" : ""}>گران‌ترین</option>
+            <option value="price_asc" ${prodFilter.sort === "price_asc" ? "selected" : ""}>ارزان‌ترین</option>
+            <option value="profit_desc" ${prodFilter.sort === "profit_desc" ? "selected" : ""}>بیشترین سود واحد</option>
+          </select>
+        </div>
+
+        ${renderResetBtn ? `
+          <div style="margin-bottom:12px;">
+            <button class="btn btn-sm btn-glass" onclick="resetProdFilters()">${icon("x")} پاک کردن فیلترها</button>
+          </div>
+        ` : ""}
+
+        <div class="prod-desktop-table table-wrapper">
           <table>
-            <thead><tr><th>نام ساز / محصول</th><th>دسته</th><th>موجودی</th><th>قیمت فروش</th><th>شعبه</th><th>عملیات</th></tr></thead>
+            <thead>
+              <tr>
+                <th>محصول / کد</th>
+                <th>دسته</th>
+                <th>موجودی و تنظیم سریع</th>
+                <th>قیمت خرید</th>
+                <th>قیمت فروش</th>
+                <th>سود واحد</th>
+                <th>شعبه</th>
+                <th>عملیات</th>
+              </tr>
+            </thead>
             <tbody>
-              ${list.map(p => `
-                <tr>
-                  <td><b>${esc(p.name)}</b></td>
-                  <td>${esc(p.cat)}</td>
-                  <td><span class="badge-tag ${p.stock > 0 ? "sky" : "rose"}">${fa(p.stock)} عدد</span></td>
-                  <td><b>${fa(p.sellPrice)}</b> تومان</td>
-                  <td>${esc(p.branch || "-")}</td>
-                  <td style="white-space:nowrap;">
-                    <button class="btn btn-sm btn-glass" onclick="openEditProduct(${jsStr(p.id)})" title="ویرایش">${icon("edit-3")}</button>
-                    <button class="btn btn-sm btn-rose" onclick="deleteDoc('products', ${jsStr(p.id)})" title="حذف">${icon("trash-2")}</button>
-                  </td>
-                </tr>
-              `).join("")}
+              ${list.length ? list.map(p => {
+                const state = prodStockState(p);
+                return `
+                  <tr>
+                    <td>
+                      <div class="prod-name-cell">
+                        <b>${esc(p.name)}</b>
+                        <div class="prod-sub-meta">
+                          ${p.code ? `<span class="prod-sku-chip">${esc(p.code)}</span>` : ""}
+                          ${p.brand ? `<span>${esc(p.brand)}</span>` : ""}
+                          ${state.key === "inactive" ? `<span class="badge-tag indigo" style="font-size:10px; padding:1px 6px;">توقف فروش</span>` : ""}
+                        </div>
+                      </div>
+                    </td>
+                    <td>${esc(p.cat || "-")}</td>
+                    <td>
+                      ${stockCtrlHtml(p)}
+                      ${state.key === "low" ? `<div style="font-size:10px; color:var(--amber); margin-top:2px;">حداقل هشدار: ${fa(prodMinStock(p))}</div>` : ""}
+                    </td>
+                    <td>${(Number(p.buyPrice) || 0) > 0 ? `${fa(p.buyPrice)} <span style="font-size:10.5px; color:var(--text-muted);">تومان</span>` : `<span style="color:var(--text-muted);">-</span>`}</td>
+                    <td><b>${fa(p.sellPrice)}</b> <span style="font-size:10.5px; color:var(--text-muted);">تومان</span></td>
+                    <td>${profitCellHtml(p)}</td>
+                    <td>${esc(p.branch || "-")}</td>
+                    <td style="white-space:nowrap;">
+                      <button class="btn btn-sm btn-glass" onclick="openStockMoveModal(${jsStr(p.id)})" title="ورود / خروج انبار">${icon("arrow-up-down")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openProductDetailModal(${jsStr(p.id)})" title="جزئیات و تاریخچه">${icon("eye")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openProductModal(${jsStr(p.id)})" title="ویرایش">${icon("edit-3")}</button>
+                      <button class="btn btn-sm btn-rose" onclick="deleteProduct(${jsStr(p.id)})" title="حذف">${icon("trash-2")}</button>
+                    </td>
+                  </tr>
+                `;
+              }).join("") : `<tr><td colspan="8" style="text-align:center; padding:28px; color:var(--text-muted);">محصولی با این فیلتر یافت نشد.</td></tr>`}
             </tbody>
           </table>
         </div>
-      </div>
 
-      <details class="glass-accordion">
-        <summary>
-          <span class="acc-title">${icon("plus")} افزودن ساز یا کالا به انبار</span>
-          ${icon("chevron-down", "acc-chevron")}
-        </summary>
-        <div class="accordion-body">
-          <div class="form-grid">
-            <div class="form-group"><label>نام و مدل ساز *</label><input id="p-name" placeholder="مثلاً: گیتار یاماها C40"></div>
-            <div class="form-group"><label>دسته‌بندی</label><select id="p-cat">${(settings.productCategories || []).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
-            <div class="form-group"><label>موجودی</label><input id="p-stock" type="number" value="1"></div>
-            <div class="form-group"><label>قیمت فروش (تومان) *</label><input id="p-sell" type="number"></div>
-            <div class="form-group"><label>کد کالا</label><input id="p-code" dir="ltr"></div>
-          </div>
-          <button class="btn btn-primary" onclick="addProduct()">${icon("check")} ثبت در انبار</button>
+        <div class="prod-mobile-cards">
+          ${list.length ? list.map(p => {
+            const state = prodStockState(p);
+            const pf = prodProfitStats(p.buyPrice, p.sellPrice);
+            return `
+              <div class="prod-card">
+                <div class="prod-card-head">
+                  <div>
+                    <b style="font-size:13.5px;">${esc(p.name)}</b>
+                    <div class="prod-sub-meta" style="margin-top:3px;">
+                      ${p.code ? `<span class="prod-sku-chip">${esc(p.code)}</span>` : ""}
+                      <span>${esc(p.cat || "-")}</span>
+                      <span>· ${esc(p.branch || "-")}</span>
+                    </div>
+                  </div>
+                  <span class="badge-tag ${state.badge}">${esc(state.label)}</span>
+                </div>
+                <div class="prod-card-prices">
+                  <div><span>قیمت خرید</span><b>${pf.buy > 0 ? fa(pf.buy) : "-"}</b></div>
+                  <div><span>قیمت فروش</span><b>${fa(pf.sell)}</b></div>
+                  <div><span>سود واحد</span><b style="color:var(--${pf.buy > 0 ? (pf.profit >= 0 ? "emerald" : "rose") : "text-muted"});">${pf.buy > 0 ? `${fa(pf.profit)} (${pf.pct}%)` : "-"}</b></div>
+                </div>
+                <div class="prod-card-actions">
+                  ${stockCtrlHtml(p)}
+                  <div style="display:flex; gap:5px;">
+                    <button class="btn btn-sm btn-glass" onclick="openStockMoveModal(${jsStr(p.id)})" title="ورود/خروج">${icon("arrow-up-down")}</button>
+                    <button class="btn btn-sm btn-glass" onclick="openProductDetailModal(${jsStr(p.id)})" title="جزئیات">${icon("eye")}</button>
+                    <button class="btn btn-sm btn-glass" onclick="openProductModal(${jsStr(p.id)})" title="ویرایش">${icon("edit-3")}</button>
+                    <button class="btn btn-sm btn-rose" onclick="deleteProduct(${jsStr(p.id)})" title="حذف">${icon("trash-2")}</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("") : `<div style="text-align:center; padding:24px; color:var(--text-muted);">محصولی با این فیلتر یافت نشد.</div>`}
         </div>
-      </details>
+      </div>
     `;
   }
 
-  window.addProduct = async function () {
-    const name = $("p-name").value.trim();
-    const sellPrice = +$("p-sell").value || 0;
-    if (!name || !sellPrice) return toast("نام کالا و قیمت الزامی است.");
-    const branchKey = Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch();
-    await Store.api("POST", "/c/products", {
-      name, cat: $("p-cat").value, stock: +$("p-stock").value || 1,
-      sellPrice, code: $("p-code").value.trim(), branchKey,
-      branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
-    });
-    toast("کالا به انبار اضافه شد.");
-    loadData();
+  window.setProdFilter = function (key, val) {
+    prodFilter[key] = val;
+    renderMainOnly();
   };
 
-  window.openEditProduct = function (id) {
+  window.resetProdFilters = function () {
+    prodFilter = { cat: "all", stock: "all", branch: "all", sort: "newest" };
+    searchQuery.products = "";
+    renderMainOnly();
+  };
+
+  window.quickAdjustProductStock = async function (id, delta) {
     const p = cache.products.find(x => x.id === id);
     if (!p) return;
+    const oldStock = Number(p.stock) || 0;
+    const newStock = Math.max(0, oldStock + delta);
+    if (newStock === oldStock) return;
+    const nextHistory = appendStockLog(p, delta > 0 ? "in" : "out", delta, oldStock, newStock, delta > 0 ? "افزایش سریع موجودی" : "کاهش سریع موجودی");
+    const nextStatus = p.status === "inactive" ? "inactive" : (newStock <= 0 ? "out" : "active");
+    await Store.api("PATCH", `/c/products/${id}`, {
+      stock: newStock,
+      status: nextStatus,
+      stockHistory: nextHistory
+    });
+    toast(`موجودی «${p.name}» به ${fa(newStock)} ${p.unit || "عدد"} تغییر یافت.`);
+    await loadData();
+  };
+
+  window.openProductModal = function (id) {
+    const isEdit = Boolean(id);
+    const p = isEdit ? cache.products.find(x => x.id === id) : null;
+    if (isEdit && !p) return;
+    const cats = getProductCategories();
+    const activeB = Store.getActiveBranch();
+    const defBranch = p ? (p.branchKey || "gonbad") : (activeB === "minudasht" ? "minudasht" : "gonbad");
+    const defCat = p?.cat || cats[0] || "گیتار";
+    const defUnit = p?.unit || "عدد";
+    const defStatus = p?.status || ((p && (Number(p.stock) || 0) <= 0) ? "out" : "active");
+
     $("modal-container").innerHTML = `
       <div class="modal-overlay" onclick="closeModal()">
-        <div class="modal-content" onclick="event.stopPropagation()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:740px;">
           <div class="modal-header">
-            <h3>${icon("edit-3", "icon-neon")} ویرایش محصول: ${esc(p.name)}</h3>
+            <h3>${icon(isEdit ? "edit-3" : "plus", "icon-neon")} ${isEdit ? `ویرایش محصول: ${esc(p.name)}` : "افزودن محصول جدید"}</h3>
             <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
           </div>
+
           <div class="form-grid">
-            <div class="form-group"><label>نام کالا</label><input id="ep-name" value="${esc(p.name)}"></div>
-            <div class="form-group"><label>موجودی</label><input id="ep-stock" type="number" value="${+p.stock || 0}"></div>
-            <div class="form-group"><label>قیمت فروش (تومان)</label><input id="ep-sell" type="number" value="${+p.sellPrice || 0}"></div>
+            <div class="form-group" style="grid-column:1/-1;">
+              <label>نام و مدل محصول *</label>
+              <input id="pm-name" value="${esc(p?.name || "")}" placeholder="مثلاً: گیتار کلاسیک یاماها C40 اصلی اندونزی">
+            </div>
+            <div class="form-group">
+              <label>دسته‌بندی *</label>
+              <select id="pm-cat" onchange="onProdCatChange(this.value)">
+                ${cats.map(c => `<option value="${esc(c)}" ${c === defCat ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                <option value="__new__">+ دسته جدید...</option>
+              </select>
+            </div>
+            <div class="form-group" id="pm-cat-new-wrap" style="display:none;">
+              <label>نام دسته‌بندی جدید *</label>
+              <input id="pm-cat-new" placeholder="مثلاً: میکروفون و کارت صدا">
+            </div>
+            <div class="form-group">
+              <label>برند / سازنده</label>
+              <input id="pm-brand" value="${esc(p?.brand || "")}" placeholder="مثلاً: Yamaha / Alhambara">
+            </div>
+            <div class="form-group">
+              <label>کد کالا (SKU)</label>
+              <div style="display:flex; gap:6px;">
+                <input id="pm-code" dir="ltr" value="${esc(p?.code || suggestProductSku(defCat))}" placeholder="GTR-C40">
+                <button type="button" class="btn btn-sm btn-glass" onclick="regenProdSku()" title="تولید کد پیشنهادی">${icon("tag")}</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>بارکد (اختیاری)</label>
+              <input id="pm-barcode" dir="ltr" value="${esc(p?.barcode || "")}" placeholder="شماره بارکد روی جعبه">
+            </div>
+            <div class="form-group">
+              <label>شعبه</label>
+              <select id="pm-branch">
+                <option value="gonbad" ${defBranch === "gonbad" ? "selected" : ""}>گنبدکاووس</option>
+                <option value="minudasht" ${defBranch === "minudasht" ? "selected" : ""}>مینودشت</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>واحد شمارش</label>
+              <select id="pm-unit">
+                ${["عدد", "ست", "جفت", "بسته", "جلد", "متر"].map(u => `<option value="${u}" ${defUnit === u ? "selected" : ""}>${u}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>موجودی فعلی *</label>
+              <input id="pm-stock" type="number" min="0" value="${isEdit ? (Number(p.stock) || 0) : 1}" oninput="updateProdProfitPreview()">
+            </div>
+            <div class="form-group">
+              <label>حداقل موجودی هشدار</label>
+              <input id="pm-min" type="number" min="0" value="${isEdit ? prodMinStock(p) : 2}">
+            </div>
+            <div class="form-group">
+              <label>وضعیت کالا</label>
+              <select id="pm-status">
+                <option value="active" ${defStatus === "active" ? "selected" : ""}>فعال (آماده فروش)</option>
+                <option value="out" ${defStatus === "out" ? "selected" : ""}>ناموجود</option>
+                <option value="inactive" ${defStatus === "inactive" ? "selected" : ""}>توقف فروش / آرشیو</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>قیمت خرید (تومان)</label>
+              <input id="pm-buy" type="number" min="0" value="${isEdit ? (Number(p.buyPrice) || 0) : ""}" placeholder="مثلاً: 6400000" oninput="updateProdProfitPreview()">
+            </div>
+            <div class="form-group">
+              <label>قیمت فروش (تومان) *</label>
+              <input id="pm-sell" type="number" min="0" value="${isEdit ? (Number(p.sellPrice) || 0) : ""}" placeholder="مثلاً: 7950000" oninput="updateProdProfitPreview()">
+            </div>
+            <div class="form-group">
+              <label>تامین‌کننده</label>
+              <input id="pm-supplier" value="${esc(p?.supplier || "")}" placeholder="نام شرکت / فروشنده عمده">
+            </div>
+            <div class="form-group">
+              <label>گارانتی / اصالت</label>
+              <input id="pm-warranty" value="${esc(p?.warranty || "")}" placeholder="مثلاً: گارانتی ۱۸ ماهه">
+            </div>
+            <div class="form-group" style="grid-column:1/-1;">
+              <label>توضیحات و یادداشت داخلی</label>
+              <textarea id="pm-desc" rows="2" placeholder="مشخصات فنی، اقلام همراه (کاور، مضراب...)، یا یادداشت انبار">${esc(p?.description || "")}</textarea>
+            </div>
           </div>
-          <button class="btn btn-primary" style="width:100%;" onclick="saveEditProduct(${jsStr(id)})">${icon("check")} ذخیره تغییرات</button>
+
+          <div class="prod-profit-box" id="pm-profit-preview"></div>
+
+          <button class="btn btn-primary" style="width:100%;" onclick="saveProductModal(${jsStr(id || "")})">${icon("check")} ${isEdit ? "ذخیره تغییرات محصول" : "ثبت محصول در انبار"}</button>
+        </div>
+      </div>
+    `;
+    updateProdProfitPreview();
+  };
+
+  window.onProdCatChange = function (val) {
+    const wrap = $("pm-cat-new-wrap");
+    if (wrap) wrap.style.display = val === "__new__" ? "" : "none";
+  };
+
+  window.regenProdSku = function () {
+    const catSel = $("pm-cat")?.value;
+    const cat = catSel === "__new__" ? ($("pm-cat-new")?.value || "") : catSel;
+    if ($("pm-code")) $("pm-code").value = suggestProductSku(cat);
+  };
+
+  window.updateProdProfitPreview = function () {
+    const box = $("pm-profit-preview");
+    if (!box) return;
+    const buy = Number($("pm-buy")?.value) || 0;
+    const sell = Number($("pm-sell")?.value) || 0;
+    const stock = Math.max(0, Number($("pm-stock")?.value) || 0);
+    const pf = prodProfitStats(buy, sell);
+    const color = pf.buy > 0 ? (pf.profit >= 0 ? "emerald" : "rose") : "text-muted";
+    box.innerHTML = `
+      <div class="prod-profit-item"><span>سود واحد</span><b style="color:var(--${color});">${pf.buy > 0 ? `${fa(pf.profit)} تومان` : "قیمت خرید وارد نشده"}</b></div>
+      <div class="prod-profit-item"><span>حاشیه سود</span><b style="color:var(--${color});" dir="ltr">${pf.buy > 0 ? `${pf.pct}%` : "-"}</b></div>
+      <div class="prod-profit-item"><span>ارزش خرید موجودی</span><b>${fa(stock * buy)} تومان</b></div>
+      <div class="prod-profit-item"><span>ارزش فروش موجودی</span><b style="color:var(--accent);">${fa(stock * sell)} تومان</b></div>
+    `;
+  };
+
+  window.saveProductModal = async function (id) {
+    const isEdit = Boolean(id);
+    const existing = isEdit ? cache.products.find(x => x.id === id) : null;
+    const name = ($("pm-name")?.value || "").trim();
+    const catRaw = $("pm-cat")?.value || "";
+    const cat = (catRaw === "__new__" ? ($("pm-cat-new")?.value || "").trim() : catRaw.trim());
+    const sellPrice = Math.round(Number($("pm-sell")?.value) || 0);
+    const buyPrice = Math.max(0, Math.round(Number($("pm-buy")?.value) || 0));
+    const stock = Math.max(0, Math.round(Number($("pm-stock")?.value) || 0));
+    const minStock = Math.max(0, Math.round(Number($("pm-min")?.value) || 0));
+    const code = ($("pm-code")?.value || "").trim();
+    const branchKey = $("pm-branch")?.value || "gonbad";
+    let status = $("pm-status")?.value || "active";
+
+    if (!name) return toast("نام و مدل محصول الزامی است.");
+    if (!cat) return toast("انتخاب یا ثبت دسته‌بندی الزامی است.");
+    if (sellPrice <= 0) return toast("قیمت فروش باید بزرگ‌تر از صفر باشد.");
+    if (code) {
+      const dup = cache.products.find(p => p.id !== id && String(p.code || "").trim().toLowerCase() === code.toLowerCase());
+      if (dup) return toast(`کد کالا «${code}» قبلاً برای «${dup.name}» ثبت شده است.`);
+    }
+    if (status === "active" && stock <= 0) status = "out";
+    else if (status === "out" && stock > 0) status = "active";
+
+    // اگر دسته جدید اضافه شده بود، در تنظیمات نیز ذخیره شود (برای مدیر)
+    if (catRaw === "__new__" && currentUser?.role === "manager") {
+      const curCats = Array.isArray(settings.productCategories) ? settings.productCategories : [];
+      if (!curCats.includes(cat)) {
+        try {
+          const nextCats = [...curCats, cat];
+          await Store.saveSettings({ productCategories: nextCats });
+          settings = Store.getSettings();
+        } catch {}
+      }
+    }
+
+    const payload = {
+      name,
+      cat,
+      brand: ($("pm-brand")?.value || "").trim(),
+      code: code || suggestProductSku(cat),
+      barcode: ($("pm-barcode")?.value || "").trim(),
+      branchKey,
+      branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس",
+      unit: $("pm-unit")?.value || "عدد",
+      stock,
+      minStock,
+      status,
+      buyPrice,
+      sellPrice,
+      supplier: ($("pm-supplier")?.value || "").trim(),
+      warranty: ($("pm-warranty")?.value || "").trim(),
+      description: ($("pm-desc")?.value || "").trim()
+    };
+
+    if (isEdit) {
+      const oldStock = Number(existing?.stock) || 0;
+      if (oldStock !== stock) {
+        payload.stockHistory = appendStockLog(existing, "set", stock - oldStock, oldStock, stock, "اصلاح موجودی در فرم ویرایش");
+      }
+      await Store.api("PATCH", `/c/products/${id}`, payload);
+      toast("محصول با موفقیت به‌روزرسانی شد.");
+    } else {
+      payload.stockHistory = stock > 0 ? appendStockLog(null, "in", stock, 0, stock, "موجودی اولیه هنگام ثبت محصول") : [];
+      await Store.api("POST", "/c/products", payload);
+      toast("محصول جدید به انبار اضافه شد.");
+    }
+    closeModal();
+    await loadData();
+  };
+
+  window.openStockMoveModal = function (id) {
+    const p = cache.products.find(x => x.id === id);
+    if (!p) return;
+    const curStock = Number(p.stock) || 0;
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:520px;">
+          <div class="modal-header">
+            <h3>${icon("arrow-up-down", "icon-neon")} ورود / خروج انبار</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div style="font-size:13px; margin-bottom:12px;">
+            <b>${esc(p.name)}</b> ${p.code ? `<span class="prod-sku-chip">${esc(p.code)}</span>` : ""}
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>نوع عملیات</label>
+              <select id="sm-type" onchange="updateStockMovePreview(${curStock})">
+                <option value="in">ورود به انبار (+)</option>
+                <option value="out">خروج از انبار (−)</option>
+                <option value="set">اصلاح مستقیم موجودی (=)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>تعداد (${esc(p.unit || "عدد")}) *</label>
+              <input id="sm-qty" type="number" min="0" value="1" oninput="updateStockMovePreview(${curStock})">
+            </div>
+            <div class="form-group" style="grid-column:1/-1;">
+              <label>دلیل / یادداشت</label>
+              <input id="sm-note" placeholder="مثلاً: خرید جدید، مرجوعی، انبارگردانی، انتقال شعبه...">
+            </div>
+            <div class="form-group">
+              <label>قیمت خرید جدید (اختیاری)</label>
+              <input id="sm-buy" type="number" min="0" value="${Number(p.buyPrice) || ""}" placeholder="بدون تغییر">
+            </div>
+            <div class="form-group">
+              <label>قیمت فروش جدید (اختیاری)</label>
+              <input id="sm-sell" type="number" min="0" value="${Number(p.sellPrice) || ""}" placeholder="بدون تغییر">
+            </div>
+          </div>
+          <div class="stock-preview-bar" id="sm-preview"></div>
+          <button class="btn btn-primary" style="width:100%;" onclick="submitStockMove(${jsStr(id)})">${icon("check")} ثبت حرکت انبار</button>
+        </div>
+      </div>
+    `;
+    updateStockMovePreview(curStock);
+  };
+
+  window.updateStockMovePreview = function (curStock) {
+    const box = $("sm-preview");
+    if (!box) return;
+    const type = $("sm-type")?.value || "in";
+    const qty = Math.max(0, Math.round(Number($("sm-qty")?.value) || 0));
+    const next = type === "in" ? curStock + qty : (type === "out" ? Math.max(0, curStock - qty) : qty);
+    const diff = next - curStock;
+    const diffColor = diff > 0 ? "emerald" : (diff < 0 ? "rose" : "text-muted");
+    box.innerHTML = `
+      <span>موجودی فعلی: <b>${fa(curStock)}</b> ← موجودی جدید: <b style="color:var(--accent);">${fa(next)}</b></span>
+      <span class="badge-tag ${diff > 0 ? "emerald" : (diff < 0 ? "rose" : "sky")}" dir="ltr" style="color:var(--${diffColor});">${diff > 0 ? "+" : ""}${diff}</span>
+    `;
+  };
+
+  window.submitStockMove = async function (id) {
+    const p = cache.products.find(x => x.id === id);
+    if (!p) return;
+    const type = $("sm-type")?.value || "in";
+    const qty = Math.max(0, Math.round(Number($("sm-qty")?.value) || 0));
+    const note = ($("sm-note")?.value || "").trim();
+    if (type !== "set" && qty <= 0) return toast("تعداد باید بزرگ‌تر از صفر باشد.");
+
+    const oldStock = Number(p.stock) || 0;
+    const newStock = type === "in" ? oldStock + qty : (type === "out" ? Math.max(0, oldStock - qty) : qty);
+    if (type === "out" && qty > oldStock) {
+      if (!confirm(`تعداد خروج (${fa(qty)}) از موجودی فعلی (${fa(oldStock)}) بیشتر است. موجودی صفر شود؟`)) return;
+    }
+
+    const patch = {
+      stock: newStock,
+      status: p.status === "inactive" ? "inactive" : (newStock <= 0 ? "out" : "active"),
+      stockHistory: appendStockLog(p, type, newStock - oldStock, oldStock, newStock, note || (type === "in" ? "ورود کالا" : (type === "out" ? "خروج کالا" : "انبارگردانی")))
+    };
+    const buyRaw = $("sm-buy")?.value;
+    const sellRaw = $("sm-sell")?.value;
+    if (buyRaw !== "" && Number(buyRaw) >= 0) patch.buyPrice = Math.round(Number(buyRaw));
+    if (sellRaw !== "" && Number(sellRaw) > 0) patch.sellPrice = Math.round(Number(sellRaw));
+
+    await Store.api("PATCH", `/c/products/${id}`, patch);
+    closeModal();
+    toast(`حرکت انبار ثبت شد. موجودی جدید: ${fa(newStock)} ${p.unit || "عدد"}`);
+    await loadData();
+  };
+
+  window.openProductDetailModal = function (id) {
+    const p = cache.products.find(x => x.id === id);
+    if (!p) return;
+    const state = prodStockState(p);
+    const pf = prodProfitStats(p.buyPrice, p.sellPrice);
+    const st = Number(p.stock) || 0;
+    const hist = Array.isArray(p.stockHistory) ? [...p.stockHistory].reverse() : [];
+    const typeLabel = { in: "ورود به انبار", out: "خروج از انبار", set: "انبارگردانی / اصلاح", sale: "فروش" };
+
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:650px;">
+          <div class="modal-header">
+            <h3>${icon("package", "icon-neon")} شناسنامه محصول</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+            <div>
+              <h4 style="font-size:16px; font-weight:800; margin-bottom:4px;">${esc(p.name)}</h4>
+              <div class="prod-sub-meta">
+                ${p.code ? `<span class="prod-sku-chip">${esc(p.code)}</span>` : ""}
+                ${p.barcode ? `<span class="prod-sku-chip">${esc(p.barcode)}</span>` : ""}
+                <span>${esc(p.cat || "-")}</span>
+                ${p.brand ? `<span>· برند: ${esc(p.brand)}</span>` : ""}
+              </div>
+            </div>
+            <span class="badge-tag ${state.badge}">${esc(state.label)} · ${fa(st)} ${esc(p.unit || "عدد")}</span>
+          </div>
+
+          <div class="prod-profit-box">
+            <div class="prod-profit-item"><span>قیمت خرید</span><b>${pf.buy > 0 ? `${fa(pf.buy)} تومان` : "-"}</b></div>
+            <div class="prod-profit-item"><span>قیمت فروش</span><b style="color:var(--accent);">${fa(pf.sell)} تومان</b></div>
+            <div class="prod-profit-item"><span>سود واحد</span><b style="color:var(--${pf.buy > 0 ? (pf.profit >= 0 ? "emerald" : "rose") : "text-muted"});">${pf.buy > 0 ? `${fa(pf.profit)} تومان (${pf.pct}%)` : "-"}</b></div>
+            <div class="prod-profit-item"><span>ارزش موجودی (فروش)</span><b>${fa(st * pf.sell)} تومان</b></div>
+          </div>
+
+          <div class="form-grid" style="font-size:12.5px;">
+            <div><b>شعبه:</b> ${esc(p.branch || "-")}</div>
+            <div><b>حداقل موجودی هشدار:</b> ${fa(prodMinStock(p))} ${esc(p.unit || "عدد")}</div>
+            <div><b>تامین‌کننده:</b> ${esc(p.supplier || "-")}</div>
+            <div><b>گارانتی:</b> ${esc(p.warranty || "-")}</div>
+            ${p.description ? `<div style="grid-column:1/-1;"><b>توضیحات:</b> ${esc(p.description)}</div>` : ""}
+          </div>
+
+          <div style="margin-top:16px; border-top:1px solid var(--glass-border-subtle); padding-top:12px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+              <b style="display:flex; align-items:center; gap:6px; font-size:13px;">${icon("history")} تاریخچه ورود و خروج انبار (${fa(hist.length)})</b>
+              <button class="btn btn-sm btn-primary" onclick="openStockMoveModal(${jsStr(p.id)})">${icon("arrow-up-down")} ثبت حرکت جدید</button>
+            </div>
+            <div class="stock-log-list">
+              ${hist.length ? hist.map(h => {
+                const d = Number(h.delta) || 0;
+                return `
+                  <div class="stock-log-item">
+                    <div>
+                      <b>${esc(typeLabel[h.type] || h.type)}</b>
+                      <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${esc(h.note || "-")} · توسط ${esc(h.by || "-")}</div>
+                    </div>
+                    <div style="text-align:left; flex-shrink:0;">
+                      <span class="badge-tag ${d > 0 ? "emerald" : (d < 0 ? "rose" : "sky")}" dir="ltr">${d > 0 ? "+" : ""}${d}</span>
+                      <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">${fa(h.oldStock)} ← ${fa(h.newStock)} · ${esc(getJalaliDateStr(h.date) || h.date || "")}</div>
+                    </div>
+                  </div>
+                `;
+              }).join("") : `<div style="text-align:center; padding:16px; color:var(--text-muted); font-size:12px;">هنوز حرکتی برای این محصول ثبت نشده است.</div>`}
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; margin-top:14px;">
+            <button class="btn btn-glass" style="flex:1;" onclick="openProductModal(${jsStr(p.id)})">${icon("edit-3")} ویرایش محصول</button>
+            <button class="btn btn-rose" onclick="deleteProduct(${jsStr(p.id)})">${icon("trash-2")} حذف</button>
+          </div>
         </div>
       </div>
     `;
   };
 
-  window.saveEditProduct = async function (id) {
-    await Store.api("PATCH", `/c/products/${id}`, {
-      name: $("ep-name").value.trim(),
-      stock: +$("ep-stock").value || 0,
-      sellPrice: +$("ep-sell").value || 0
-    });
+  window.deleteProduct = async function (id) {
+    const p = cache.products.find(x => x.id === id);
+    if (!p) return;
+    if (!confirm(`آیا از حذف محصول «${p.name}» اطمینان دارید؟`)) return;
+    await Store.api("DELETE", `/c/products/${id}`);
     closeModal();
-    toast("محصول به‌روزرسانی شد.");
-    loadData();
+    toast("محصول حذف شد.");
+    await loadData();
+  };
+
+  window.openProductCategoriesModal = function () {
+    const cats = getProductCategories();
+    const isMgr = currentUser?.role === "manager";
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:520px;">
+          <div class="modal-header">
+            <h3>${icon("layers", "icon-neon")} مدیریت دسته‌بندی محصولات</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          ${isMgr ? `
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input id="new-prod-cat" placeholder="نام دسته‌بندی جدید (مثلاً: آمپلی‌فایر)">
+              <button class="btn btn-primary" onclick="addProductCategory()">${icon("plus")} افزودن</button>
+            </div>
+          ` : `<div style="font-size:12px; color:var(--text-muted);">تعداد محصولات در هر دسته‌بندی (ویرایش دسته‌بندی‌ها مخصوص مدیر کل است).</div>`}
+          <div class="cat-manager-list">
+            ${cats.map(c => {
+              const cnt = cache.products.filter(p => p.cat === c).length;
+              return `
+                <div class="cat-manager-item">
+                  <div>
+                    <b>${esc(c)}</b>
+                    <span class="badge-tag sky" style="margin-right:6px;">${fa(cnt)} کالا</span>
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <button class="btn btn-sm btn-glass" onclick="setProdFilter('cat', ${jsStr(c)}); closeModal();">نمایش</button>
+                    ${isMgr && cnt === 0 ? `<button class="btn btn-sm btn-rose" onclick="removeProductCategory(${jsStr(c)})" title="حذف دسته">${icon("trash-2")}</button>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  window.addProductCategory = async function () {
+    const val = ($("new-prod-cat")?.value || "").trim();
+    if (!val) return toast("نام دسته‌بندی را وارد کنید.");
+    const cur = Array.isArray(settings.productCategories) ? settings.productCategories : [];
+    if (cur.includes(val)) return toast("این دسته‌بندی قبلاً وجود دارد.");
+    await Store.saveSettings({ productCategories: [...cur, val] });
+    settings = Store.getSettings();
+    toast("دسته‌بندی جدید اضافه شد.");
+    openProductCategoriesModal();
+    renderMainOnly();
+  };
+
+  window.removeProductCategory = async function (cat) {
+    const cur = Array.isArray(settings.productCategories) ? settings.productCategories : [];
+    await Store.saveSettings({ productCategories: cur.filter(x => x !== cat) });
+    settings = Store.getSettings();
+    toast("دسته‌بندی حذف شد.");
+    openProductCategoriesModal();
+    renderMainOnly();
+  };
+
+  window.exportProductsExcel = function () {
+    if (typeof XLSX === "undefined") return toast("کتابخانه اکسل بارگذاری نشده است.");
+    const prods = cache.products || [];
+    if (!prods.length) return toast("هیچ محصولی برای خروجی وجود ندارد.");
+    const header = [
+      "نام محصول", "کد کالا (SKU)", "بارکد", "دسته‌بندی", "برند", "شعبه",
+      "موجودی", "واحد", "حداقل هشدار", "وضعیت", "قیمت خرید (تومان)", "قیمت فروش (تومان)",
+      "سود واحد (تومان)", "درصد سود", "ارزش خرید کل", "ارزش فروش کل", "تامین‌کننده", "گارانتی", "توضیحات"
+    ];
+    const rows = [header];
+    prods.forEach(p => {
+      const st = Number(p.stock) || 0;
+      const pf = prodProfitStats(p.buyPrice, p.sellPrice);
+      rows.push([
+        p.name || "", p.code || "", p.barcode || "", p.cat || "", p.brand || "", p.branch || "",
+        st, p.unit || "عدد", prodMinStock(p), prodStockState(p).label, pf.buy, pf.sell,
+        pf.buy > 0 ? pf.profit : "", pf.buy > 0 ? `${pf.pct}%` : "",
+        st * pf.buy, st * pf.sell, p.supplier || "", p.warranty || "", p.description || ""
+      ]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = header.map((_, i) => ({ wch: i === 0 ? 34 : 18 }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "موجودی محصولات");
+    XLSX.writeFile(wb, `avaye-products-${todayIso()}.xlsx`);
+    toast("گزارش اکسل موجودی محصولات دانلود شد.");
   };
 
   function renderSales(container) {
@@ -2039,7 +2822,10 @@
               <label>انتخاب از انبار</label>
               <select id="sale-prod-select" onchange="autoFillSalePrice()">
                 <option value="">-- انتخاب ساز --</option>
-                ${cache.products.map(p => `<option value="${esc(p.id)}" data-price="${p.sellPrice}" data-name="${esc(p.name)}">${esc(p.name)} (${fa(p.sellPrice)} تومان)</option>`).join("")}
+                ${cache.products.filter(p => p.status !== "inactive").map(p => {
+                  const st = Number(p.stock) || 0;
+                  return `<option value="${esc(p.id)}" data-price="${p.sellPrice}" data-name="${esc(p.name)}" data-stock="${st}">${esc(p.name)} — ${fa(p.sellPrice)} تومان (${st > 0 ? `موجودی: ${fa(st)}` : "ناموجود"})</option>`;
+                }).join("")}
               </select>
             </div>
             <div class="form-group"><label>نام کالا *</label><input id="sale-prod-name"></div>
@@ -2077,23 +2863,32 @@
   window.submitSale = async function () {
     const prodId = $("sale-prod-select")?.value;
     const prodName = $("sale-prod-name").value.trim();
-    const qty = +$("sale-qty").value || 1;
+    const qty = Math.max(1, Math.round(+$("sale-qty").value || 1));
     const price = +$("sale-price").value || 0;
     if (!prodName || !price) return toast("نام کالا و قیمت الزامی است.");
+    const prod = prodId ? cache.products.find(p => p.id === prodId) : null;
+    if (prod) {
+      const avail = Number(prod.stock) || 0;
+      if (avail <= 0 && !confirm(`«${prod.name}» در انبار ناموجود است. با این حال فاکتور فروش ثبت شود؟`)) return;
+      else if (avail > 0 && qty > avail && !confirm(`تعداد فروش (${fa(qty)}) بیشتر از موجودی انبار (${fa(avail)}) است. ادامه می‌دهید؟`)) return;
+    }
     const branchKey = Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch();
+    const customer = $("sale-customer").value.trim() || "مشتری حضوری";
     await Store.api("POST", "/c/sales", {
-      date: todayIso(), product: prodName, qty, price, total: qty * price,
-      customer: $("sale-customer").value.trim() || "مشتری حضوری",
-      seller: currentUser.name, payMethod: $("sale-method").value,
+      date: todayIso(), product: prodName, productId: prodId || "", qty, price, total: qty * price,
+      customer, seller: currentUser.name, payMethod: $("sale-method").value,
       branchKey, branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
     });
-    if (prodId) {
-      const prod = cache.products.find(p => p.id === prodId);
-      if (prod && typeof prod.stock === "number") {
-        await Store.api("PATCH", `/c/products/${prodId}`, { stock: Math.max(0, prod.stock - qty) });
-      }
+    if (prod) {
+      const oldStock = Number(prod.stock) || 0;
+      const newStock = Math.max(0, oldStock - qty);
+      await Store.api("PATCH", `/c/products/${prodId}`, {
+        stock: newStock,
+        status: prod.status === "inactive" ? "inactive" : (newStock <= 0 ? "out" : "active"),
+        stockHistory: appendStockLog(prod, "sale", newStock - oldStock, oldStock, newStock, `فروش به ${customer}`)
+      });
     }
-    toast("فاکتور فروش ثبت شد.");
+    toast("فاکتور فروش ثبت شد و موجودی انبار به‌روز شد.");
     loadData();
   };
 
@@ -2801,7 +3596,8 @@
         <div class="card-header"><div class="card-title">${icon("user")} پرونده شخصی</div></div>
         <div class="form-grid">
           <div><b>نام:</b> ${esc(s.name || currentUser.name)}</div>
-          <div><b>تلفن:</b> ${esc(s.phone || currentUser.phone)}</div>
+          <div><b>کد هنرجویی (کد ملی):</b> <span dir="ltr">${s.status === "pre" ? "در انتظار صدور" : esc(getStudentCode(s) || "-")}</span></div>
+          <div><b>تلفن:</b> <span dir="ltr">${esc(s.phone || currentUser.phone)}</span></div>
           <div><b>شعبه:</b> ${esc(s.branch || "-")}</div>
         </div>
       </div>
@@ -2945,10 +3741,10 @@
         { key: "phone", header: "شماره تماس", type: "موبایل ۱۱ رقمی", hint: "با 09 شروع شود (مثلاً 09111234567)" },
         { key: "className", header: "نام کلاس", type: "متن (مطابق لیست کلاس‌ها)", hint: "عنوان دقیق کلاسی که قبلاً در بخش کلاس‌ها ثبت شده است" },
         { key: "fee", header: "شهریه ماهانه", type: "عدد (تومان)", hint: "فقط عدد به تومان (مثلاً 2500000)" },
-        { key: "nid", header: "کد ملی", type: "کد ملی ۱۰ رقمی معتبر", hint: "۱۰ رقم معتبر بدون خط تیره" },
+        { key: "nid", header: "کد ملی", type: "کد ملی ۱۰ رقمی معتبر", hint: "برای ثبت‌نام قطعی همان کد هنرجویی می‌شود (ستون را Text بگذارید)" },
         { key: "father", header: "نام پدر", type: "متن", hint: "نام پدر با حروف" },
         { key: "birth", header: "تاریخ تولد", type: "تاریخ شمسی", hint: "فرمت 1390/05/21" },
-        { key: "status", header: "وضعیت ثبت‌نام", type: "متن دقیق", hint: "فقط «قطعی» یا «پیش‌ثبت‌نام»" },
+        { key: "status", header: "وضعیت ثبت‌نام", type: "متن دقیق", hint: "«قطعی» (صدور کد با کد ملی) یا «پیش‌ثبت‌نام» (در انتظار صدور)" },
         { key: "address", header: "آدرس", type: "متن", hint: "نشانی محل سکونت یا توضیح کوتاه" }
       ],
       sample: ["آرین کاظمی", "09115678901", "دوره گیتار — آقای سرابی (مینودشت)", 2750000, "0012345678", "رضا", "1390/05/21", "قطعی", "مینودشت، خیابان ولیعصر"]

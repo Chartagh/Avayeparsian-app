@@ -607,15 +607,30 @@ impl AppService {
         }
     }
 
-    fn next_student_code(conn: &Connection) -> String {
-        let students = Self::docs_conn(conn, "students", Some("all")).unwrap_or_default();
-        let max_num = students
-            .iter()
-            .filter_map(|s| s.get("code").and_then(|v| v.as_str()))
-            .filter_map(|c| c.strip_prefix("AP")?.parse::<u64>().ok())
-            .max()
-            .unwrap_or(10000);
-        format!("AP{}", max_num + 1)
+    fn sync_student_code(obj: &mut Map<String, Value>) {
+        let status = obj
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("paid")
+            .trim()
+            .to_string();
+        if status == "pre" {
+            obj.insert("code".to_string(), Value::String(String::new()));
+            return;
+        }
+        let nid_digits: String = obj
+            .get("nid")
+            .and_then(|v| v.as_str())
+            .map(to_latin_digits)
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect();
+        if nid_digits.len() == 10 {
+            obj.insert("code".to_string(), Value::String(nid_digits));
+        } else {
+            obj.insert("code".to_string(), Value::String(String::new()));
+        }
     }
 
     fn resolve_doc_branch(user: &UserPublic, branch_param: Option<&str>, obj: &Map<String, Value>) -> String {
@@ -669,14 +684,10 @@ impl AppService {
 
         if col == "students" {
             Self::apply_student_slot(&conn, &mut obj, None)?;
-            if !obj.contains_key("code")
-                || obj.get("code").and_then(|v| v.as_str()).unwrap_or("").is_empty()
-            {
-                obj.insert("code".to_string(), Value::String(Self::next_student_code(&conn)));
-            }
             if !obj.contains_key("status") {
                 obj.insert("status".to_string(), Value::String("paid".to_string()));
             }
+            Self::sync_student_code(&mut obj);
         } else if col == "classes" {
             Self::enrich_class_fields(&mut obj);
         }
@@ -722,6 +733,7 @@ impl AppService {
         let conn = self.db.lock().map_err(|_| "خطای قفل دیتابیس".to_string())?;
         if col == "students" {
             Self::apply_student_slot(&conn, &mut obj, Some(id))?;
+            Self::sync_student_code(&mut obj);
         } else if col == "classes" {
             Self::enrich_class_fields(&mut obj);
         }
@@ -788,6 +800,7 @@ impl AppService {
 
         if col == "students" {
             Self::apply_student_slot(&conn, &mut merged, Some(id))?;
+            Self::sync_student_code(&mut merged);
         } else if col == "classes" {
             Self::enrich_class_fields(&mut merged);
         }
@@ -1117,18 +1130,6 @@ impl AppService {
         let mut conn = self.db.lock().map_err(|_| "خطای قفل دیتابیس".to_string())?;
         let existing_teachers = Self::docs_conn(&conn, "teachers", Some("all"))?;
         let existing_classes = Self::docs_conn(&conn, "classes", Some("all"))?;
-        let mut next_code_num = existing_classes
-            .len()
-            .max(10000) as u64;
-        if col == "students" {
-            let students = Self::docs_conn(&conn, "students", Some("all"))?;
-            next_code_num = students
-                .iter()
-                .filter_map(|s| s.get("code").and_then(|v| v.as_str()))
-                .filter_map(|c| c.strip_prefix("AP")?.parse::<u64>().ok())
-                .max()
-                .unwrap_or(10000);
-        }
 
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut created = 0usize;
@@ -1172,14 +1173,34 @@ impl AppService {
                         return Err(format!("اطلاعات ردیف {row_num} ناقص است."));
                     }
                     let nid = format!("pro_{}", random_hex(6));
+                    let status_raw = get_str("status");
+                    let status = if matches!(status_raw.as_str(), "active" | "out" | "inactive") {
+                        status_raw
+                    } else {
+                        "active".to_string()
+                    };
+                    let min_stock = r.get("minStock").and_then(|v| v.as_i64()).unwrap_or(2).max(0);
+                    let unit = {
+                        let u = get_str("unit");
+                        if u.is_empty() { "عدد".to_string() } else { u }
+                    };
                     let doc = json!({
                         "id": nid,
                         "name": name,
                         "cat": cat,
-                        "stock": stock.unwrap(),
-                        "sellPrice": sell_price.unwrap(),
-                        "buyPrice": buy_price.unwrap(),
+                        "stock": stock.unwrap().max(0),
+                        "sellPrice": sell_price.unwrap().max(0),
+                        "buyPrice": buy_price.unwrap().max(0),
                         "code": code,
+                        "brand": get_str("brand"),
+                        "barcode": get_str("barcode"),
+                        "supplier": get_str("supplier"),
+                        "unit": unit,
+                        "minStock": min_stock,
+                        "status": status,
+                        "warranty": get_str("warranty"),
+                        "description": get_str("description"),
+                        "stockHistory": [],
                         "branchKey": bk,
                         "branch": branch_label(bk),
                         "createdAt": now_ms()
@@ -1339,11 +1360,11 @@ impl AppService {
                     {
                         return Err(format!("اطلاعات هنرجو در ردیف {row_num} معتبر نیست."));
                     }
-                    next_code_num += 1;
                     let sid = format!("stu_{}", random_hex(6));
+                    let stu_code = if status == "paid" { nid_digits.clone() } else { String::new() };
                     let doc = json!({
                         "id": sid,
-                        "code": format!("AP{next_code_num}"),
+                        "code": stu_code,
                         "status": status,
                         "name": name,
                         "phone": phone,
@@ -1579,6 +1600,52 @@ mod tests {
         let res = svc.restore(bkp).unwrap();
         assert!(res.get("ok").and_then(|v| v.as_bool()) == Some(true));
         assert_eq!(svc.col_list("students", Some("all")).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn test_student_code_uses_national_id() {
+        let svc = test_service();
+        svc.login("amiri", "amiri123456").unwrap();
+
+        // هنرجوی قطعی: کد هنرجویی برابر کد ملی می‌شود
+        let created_paid = svc.col_create(
+            "students",
+            Some("gonbad"),
+            json!({
+                "name": "هنرجوی قطعی",
+                "nid": "2031234567",
+                "cid": "k_guitar_gonbad",
+                "status": "paid",
+                "fee": 900000
+            }),
+        ).unwrap();
+        let paid_id = created_paid.get("id").and_then(|v| v.as_str()).unwrap();
+        let list = svc.col_list("students", Some("all")).unwrap();
+        let paid_stu = list.iter().find(|s| s.get("id").and_then(|v| v.as_str()) == Some(paid_id)).unwrap();
+        assert_eq!(paid_stu.get("code").and_then(|v| v.as_str()), Some("2031234567"));
+
+        // هنرجوی پیش‌ثبت‌نام: کد هنرجویی خالی می‌ماند تا قطعی شود
+        let created_pre = svc.col_create(
+            "students",
+            Some("gonbad"),
+            json!({
+                "name": "هنرجوی پیش‌ثبت‌نام",
+                "nid": "2049876543",
+                "cid": "k_guitar_gonbad",
+                "status": "pre",
+                "fee": 900000
+            }),
+        ).unwrap();
+        let pre_id = created_pre.get("id").and_then(|v| v.as_str()).unwrap();
+        let list2 = svc.col_list("students", Some("all")).unwrap();
+        let pre_stu = list2.iter().find(|s| s.get("id").and_then(|v| v.as_str()) == Some(pre_id)).unwrap();
+        assert_eq!(pre_stu.get("code").and_then(|v| v.as_str()), Some(""));
+
+        // با قطعی کردن ثبت‌نام، کد هنرجویی برابر کد ملی صادر می‌شود
+        svc.col_patch("students", pre_id, json!({ "status": "paid" })).unwrap();
+        let list3 = svc.col_list("students", Some("all")).unwrap();
+        let promoted = list3.iter().find(|s| s.get("id").and_then(|v| v.as_str()) == Some(pre_id)).unwrap();
+        assert_eq!(promoted.get("code").and_then(|v| v.as_str()), Some("2049876543"));
     }
 
     #[test]
