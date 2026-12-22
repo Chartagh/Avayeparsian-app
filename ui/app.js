@@ -1,6 +1,6 @@
 // app.js - رابط کاربری گلسمورفیسم، فونت ایران‌سنس، آیکون‌های لوسید و منوی همبرگری
 (function () {
-  const APP_VERSION = "v0.6.0";
+  const APP_VERSION = "v0.6.1";
   let currentUser = null;
   let settings = {};
   let currentTab = "dash";
@@ -1721,11 +1721,15 @@
             </div>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               ${studentsInClass.length ? `<button class="btn btn-sm btn-emerald" onclick="markAllAttPresent(${jsStr(selectedClass.id)}, ${jsStr(attState.date)})">${icon("check")} حاضر کردن همه</button>` : ""}
+              ${(presentCnt + absentCnt) > 0 ? `<button class="btn btn-sm btn-rose" onclick="clearAllAttSession(${jsStr(selectedClass.id)}, ${jsStr(attState.date)})">${icon("x-circle")} پاک کردن همه</button>` : ""}
               <button class="btn btn-sm btn-glass" onclick="openCustomAttDayModal(${jsStr(selectedClass.id)})">${icon("plus")} جلسه در روز دیگر این ماه</button>
             </div>
           </div>
 
           ${studentsInClass.length ? `
+            <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
+              برای هنرجویانی که هنوز ثبت‌نام نشده‌اند یا غیبت موجه دارند، هیچ گزینه‌ای نزنید (یا با زدن مجدد گزینه فعال / دکمه «لغو» وضعیت را به «ثبت نشده» برگردانید).
+            </div>
             <div class="table-wrapper">
               <table>
                 <thead><tr><th>نام هنرجو</th><th>ساعت کلاس</th><th>تلفن</th><th>وضعیت جلسه</th><th>ثبت</th></tr></thead>
@@ -1742,8 +1746,9 @@
                           ${st === "حاضر" ? `<span class="badge-tag emerald">حاضر</span>` : st === "غایب" ? `<span class="badge-tag rose">غایب</span>` : `<span class="badge-tag amber">ثبت نشده</span>`}
                         </td>
                         <td style="white-space:nowrap;">
-                          <button class="btn btn-sm ${st === "حاضر" ? "btn-emerald" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'حاضر',${jsStr(attState.date)})">${icon("check")} حاضر</button>
-                          <button class="btn btn-sm ${st === "غایب" ? "btn-rose" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'غایب',${jsStr(attState.date)})">${icon("x")} غایب</button>
+                          <button class="btn btn-sm ${st === "حاضر" ? "btn-emerald" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'حاضر',${jsStr(attState.date)})" title="${st === "حاضر" ? "کلیک مجدد برای برداشتن حضور" : "ثبت حضور"}">${icon("check")} حاضر</button>
+                          <button class="btn btn-sm ${st === "غایب" ? "btn-rose" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'غایب',${jsStr(attState.date)})" title="${st === "غایب" ? "کلیک مجدد برای برداشتن غیبت" : "ثبت غیبت"}">${icon("x")} غایب</button>
+                          ${rec ? `<button class="btn btn-sm btn-glass" onclick="clearAtt(${jsStr(rec.id)})" title="برداشتن وضعیت و بازگشت به ثبت نشده">${icon("x-circle")} لغو</button>` : ""}
                         </td>
                       </tr>
                     `;
@@ -1828,7 +1833,13 @@
     const date = targetDate || attState.date || todayIso();
     const stu = cache.students.find(s => s.id === sid) || {};
     const branchKey = stu.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
-    const existing = cache.attendance.find(a => a.sid === sid && a.date === date);
+    const existing = cache.attendance.find(a => a.sid === sid && a.date === date && (!a.cid || a.cid === cid));
+    if (existing && existing.status === status) {
+      await Store.api("DELETE", `/c/attendance/${encodeURIComponent(existing.id)}`);
+      toast("ثبت حضور و غیاب این جلسه برداشته شد.");
+      await loadData();
+      return;
+    }
     if (existing) {
       await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status, cid });
     } else {
@@ -1841,12 +1852,32 @@
     await loadData();
   };
 
+  window.clearAtt = async function (attId) {
+    if (!attId) return;
+    await Store.api("DELETE", `/c/attendance/${encodeURIComponent(attId)}`);
+    toast("وضعیت حضور و غیاب برداشته شد (ثبت نشده).");
+    await loadData();
+  };
+
+  window.clearAllAttSession = async function (cid, targetDate) {
+    const date = targetDate || attState.date || todayIso();
+    const stuIds = new Set(cache.students.filter(s => s.cid === cid).map(s => s.id));
+    const recs = cache.attendance.filter(a => a.date === date && (a.cid === cid || stuIds.has(a.sid)));
+    if (!recs.length) return;
+    if (!confirm(`آیا از پاک کردن وضعیت ${fa(recs.length)} هنرجو در این جلسه مطمئن هستید؟`)) return;
+    for (const r of recs) {
+      await Store.api("DELETE", `/c/attendance/${encodeURIComponent(r.id)}`);
+    }
+    toast("وضعیت حضور و غیاب این جلسه پاک شد.");
+    await loadData();
+  };
+
   window.markAllAttPresent = async function (cid, targetDate) {
     const date = targetDate || attState.date || todayIso();
     const list = cache.students.filter(s => s.cid === cid);
     if (!list.length) return;
     for (const s of list) {
-      const existing = cache.attendance.find(a => a.sid === s.id && a.date === date);
+      const existing = cache.attendance.find(a => a.sid === s.id && a.date === date && (!a.cid || a.cid === cid));
       if (existing && existing.status === "حاضر") continue;
       const branchKey = s.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
       if (existing) {
