@@ -34,6 +34,8 @@ pub fn run() {
             commands::cmd_update_profile,
             commands::cmd_summary,
             commands::cmd_slots,
+            commands::cmd_release_slots,
+            commands::cmd_staff_list,
             commands::cmd_import_rows,
             commands::cmd_backup,
             commands::cmd_restore,

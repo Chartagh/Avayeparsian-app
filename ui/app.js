@@ -1,6 +1,6 @@
 // app.js - رابط کاربری گلسمورفیسم، فونت ایران‌سنس، آیکون‌های لوسید و منوی همبرگری
 (function () {
-  const APP_VERSION = "v0.7.0";
+  const APP_VERSION = "v0.8.0";
   let currentUser = null;
   let settings = {};
   let currentTab = "dash";
@@ -10,6 +10,11 @@
   let openDrawerGroups = {};
   let loadingCount = 0;
   let attState = { tid: "", cid: "", year: 0, month: 0, date: "" };
+  let attFilter = { onlyPaid: true, showInactive: false };
+  let stuFilter = { month: "", active: "active", pay: "all" };
+  let crmFilter = { status: "all", assigned: "all" };
+  let chkFilter = { status: "all", branch: "all", sort: "due_asc" };
+  let pendingCheckPhoto = "";
   let prodFilter = { cat: "all", stock: "all", branch: "all", sort: "newest" };
   let activeSelectPortal = null;
 
@@ -23,6 +28,8 @@
     payments: [],
     attendance: [],
     settlements: [],
+    checks: [],
+    staffList: [],
     users: []
   };
 
@@ -87,7 +94,13 @@
     "minus": '<path d="M5 12h14"/>',
     "history": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
     "tag": '<path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/>',
-    "file-spreadsheet": '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/>'
+    "file-spreadsheet": '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/>',
+    "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    "user-check": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
+    "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    "send": '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>'
   };
 
   function icon(name, extraClass = "") {
@@ -189,21 +202,63 @@
     return `${j[0]}-${pad(j[1])}`;
   }
 
+  function formatMonthLabel(ym) {
+    if (!ym || !String(ym).includes("-")) return String(ym || "");
+    const [y, m] = String(ym).split("-").map(Number);
+    return `${JM[m - 1] || ""} ${faPlain(y)}`;
+  }
+
   function getMonthOptions() {
     const list = [];
     const seen = new Set();
-    for (let i = 0; i < 6; i++) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      const k = getJalaliMonthKey(iso);
+    const curJ = getJalaliParts(todayIso()) || [1405, 10, 1];
+    for (let offset = 2; offset >= -12; offset--) {
+      let y = curJ[0];
+      let m = curJ[1] + offset;
+      while (m > 12) { m -= 12; y++; }
+      while (m < 1) { m += 12; y--; }
+      const k = `${y}-${pad(m)}`;
       if (!seen.has(k)) {
         seen.add(k);
-        const [y, m] = k.split("-").map(Number);
-        list.push({ key: k, label: `${JM[m - 1] || ""} ${fa(y).replace(/٬/g, "")}` });
+        list.push({ key: k, label: `${JM[m - 1] || ""} ${faPlain(y)}` });
       }
     }
     return list;
+  }
+
+  function jalaliInputToIso(str) {
+    const cleaned = toLatinDigits(String(str || "")).trim().replace(/-/g, "/");
+    const m = cleaned.match(/^(1[34]\d{2})\/(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])$/);
+    if (!m) return "";
+    const [gy, gm, gd] = j2g(+m[1], +m[2], +m[3]);
+    return `${gy}-${pad(gm)}-${pad(gd)}`;
+  }
+
+  function compressImageToDataUrl(file, maxDim = 1100, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("خطا در خواندن فایل تصویر"));
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("فایل انتخاب‌شده یک تصویر معتبر نیست"));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+            else { w = Math.round(w * maxDim / h); h = maxDim; }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   function toast(msg) {
@@ -417,7 +472,11 @@
         Store.api("GET", "/c/students" + query).catch(() => []),
         Store.api("GET", "/c/payments" + query).catch(() => []),
         Store.api("GET", "/c/attendance" + query).catch(() => []),
-        Store.api("GET", "/c/settlements" + query).catch(() => [])
+        Store.api("GET", "/c/settlements" + query).catch(() => []),
+        Store.api("GET", "/c/checks" + query, undefined, { silent: true }).catch(() => []),
+        (currentUser && (currentUser.role === "manager" || currentUser.role === "admin"))
+          ? Store.api("GET", "/staff-list", undefined, { silent: true }).catch(() => [])
+          : Promise.resolve([])
       ];
       if (currentUser && currentUser.role === "manager") {
         promises.push(Store.api("GET", "/users").catch(() => []));
@@ -433,7 +492,14 @@
       cache.payments = results[6] || [];
       cache.attendance = results[7] || [];
       cache.settlements = results[8] || [];
-      if (results[9]) cache.users = results[9];
+      cache.checks = Array.isArray(results[9]) ? results[9] : [];
+      cache.staffList = Array.isArray(results[10]) ? results[10] : [];
+      if (results[11]) cache.users = results[11];
+      if (!cache.staffList.length && cache.users.length) {
+        cache.staffList = cache.users
+          .filter(u => u.role === "manager" || u.role === "admin")
+          .map(u => ({ username: u.username, name: u.name || u.username, role: u.role, branch: u.branch }));
+      }
 
       render();
     } catch (err) {
@@ -552,7 +618,7 @@
     await Store.logout();
     currentUser = null;
     attState = { tid: "", cid: "", year: 0, month: 0, date: "" };
-    cache = { customers: [], sales: [], products: [], teachers: [], classes: [], students: [], payments: [], attendance: [], settlements: [], users: [] };
+    cache = { customers: [], sales: [], products: [], teachers: [], classes: [], students: [], payments: [], attendance: [], settlements: [], checks: [], staffList: [], users: [] };
     renderAuth();
   };
 
@@ -647,6 +713,8 @@
     }
 
     const adminUsersCount = cache.users.filter(u => u.role === "admin" || u.role === "manager").length;
+    const activeStudentsCount = cache.students.filter(s => s.active !== false).length;
+    const pendingChecksCount = (cache.checks || []).filter(c => c.status === "in_safe" || c.status === "deposited" || c.status === "bounced").length;
     let groups = [];
     if (currentUser.role === "manager") {
       groups = [
@@ -656,7 +724,7 @@
           icon: "graduation-cap",
           title: "آموزشگاه موسیقی",
           items: [
-            { id: "students", icon: "graduation-cap", title: "هنرجویان", count: cache.students.length },
+            { id: "students", icon: "graduation-cap", title: "هنرجویان", count: activeStudentsCount },
             { id: "classes", icon: "book-open", title: "کلاس‌ها و دوره‌ها", count: cache.classes.length },
             { id: "teachers", icon: "award", title: "اساتید آموزشگاه", count: cache.teachers.length },
             { id: "attendance", icon: "check-square", title: "حضور و غیاب" }
@@ -678,6 +746,7 @@
           title: "مالی و تنظیمات",
           items: [
             { id: "finance", icon: "wallet", title: "شهریه و تسویه اساتید" },
+            { id: "checks", icon: "file-text", title: "مدیریت چک‌ها", count: pendingChecksCount },
             { id: "users", icon: "shield-check", title: "مدیریت ادمین‌ها", count: adminUsersCount },
             { id: "settings", icon: "settings", title: "تنظیمات مجموعه" },
             { id: "profile", icon: "user", title: "تنظیمات شخصی" }
@@ -688,7 +757,7 @@
       const overview = [{ id: "dash", icon: "layout-dashboard", title: "داشبورد شعبه" }];
       const acad = [];
       const shop = [];
-      if (canAccess("students")) acad.push({ id: "students", icon: "graduation-cap", title: "هنرجویان", count: cache.students.length });
+      if (canAccess("students")) acad.push({ id: "students", icon: "graduation-cap", title: "هنرجویان", count: activeStudentsCount });
       if (canAccess("classes")) acad.push({ id: "classes", icon: "book-open", title: "کلاس‌ها", count: cache.classes.length });
       if (canAccess("teachers")) acad.push({ id: "teachers", icon: "award", title: "اساتید", count: cache.teachers.length });
       if (canAccess("attendance")) acad.push({ id: "attendance", icon: "check-square", title: "حضور و غیاب" });
@@ -701,9 +770,10 @@
       groups.push({ id: "overview", icon: "layout-dashboard", title: "داشبورد شعبه", items: overview });
       if (acad.length) groups.push({ id: "academy", icon: "graduation-cap", title: "آموزشگاه موسیقی", items: acad });
       if (shop.length) groups.push({ id: "gallery", icon: "shopping-bag", title: "فروشگاه ساز", items: shop });
-      if (canAccess("finance") || canAccess("settlement")) {
-        groups.push({ id: "finance_grp", icon: "wallet", title: "امور مالی و تسویه", items: [{ id: "finance", icon: "wallet", title: "شهریه و تسویه" }] });
-      }
+      const finItems = [];
+      if (canAccess("finance") || canAccess("settlement")) finItems.push({ id: "finance", icon: "wallet", title: "شهریه و تسویه" });
+      if (canAccess("finance") || canAccess("sales")) finItems.push({ id: "checks", icon: "file-text", title: "مدیریت چک‌ها", count: pendingChecksCount });
+      if (finItems.length) groups.push({ id: "finance_grp", icon: "wallet", title: "امور مالی و چک‌ها", items: finItems });
       groups.push({ id: "account_grp", icon: "user", title: "تنظیمات شخصی", items: [{ id: "profile", icon: "user", title: "تنظیمات شخصی" }] });
     } else if (currentUser.role === "teacher") {
       groups = [{
@@ -908,6 +978,7 @@
     else if (currentTab === "products") renderProducts(main);
     else if (currentTab === "crm") renderCRM(main);
     else if (currentTab === "finance") renderFinance(main);
+    else if (currentTab === "checks") renderChecks(main);
     else if (currentTab === "users") renderUsers(main);
     else if (currentTab === "settings") renderSettings(main);
     else if (currentTab === "profile") renderProfile(main);
@@ -948,7 +1019,8 @@
           <div class="stat-icon indigo">${icon("graduation-cap", "lucide-lg")}</div>
           <div>
             <div class="stat-label">هنرجویان فعال</div>
-            <div class="stat-value">${fa(cache.students.length)} نفر</div>
+            <div class="stat-value">${fa(cache.students.filter(s => s.active !== false).length)} نفر</div>
+            <div style="font-size:10.5px; color:var(--text-muted);">از کل ${fa(cache.students.length)} پرونده</div>
           </div>
         </div>
         <div class="stat-card">
@@ -1028,8 +1100,25 @@
 
   function renderStudents(container) {
     const classes = cache.classes;
-    const list = filterList(cache.students, "students", ["name", "phone", "nid", "code", "branch", "slotLabel"]);
-    const curMonth = getJalaliMonthKey(todayIso());
+    const mOpts = getMonthOptions();
+    if (!stuFilter.month) stuFilter.month = getJalaliMonthKey(todayIso());
+    const selMonth = stuFilter.month;
+    const selMonthLabel = formatMonthLabel(selMonth);
+
+    const allStudents = cache.students || [];
+    const activeTotal = allStudents.filter(s => s.active !== false).length;
+    const inactiveTotal = allStudents.filter(s => s.active === false).length;
+    const paidInMonthCount = allStudents.filter(s => s.active !== false && cache.payments.some(p => p.sid === s.id && p.month === selMonth)).length;
+    const incompleteManualCount = allStudents.filter(s => s.source === "manual" || (!s.phone && s.status !== "pre")).length;
+
+    let list = filterList(allStudents, "students", ["name", "phone", "nid", "code", "branch", "slotLabel"]);
+    if (stuFilter.active === "active") list = list.filter(s => s.active !== false);
+    else if (stuFilter.active === "inactive") list = list.filter(s => s.active === false);
+    else if (stuFilter.active === "incomplete") list = list.filter(s => s.source === "manual" || (!s.phone && s.status !== "pre"));
+
+    if (stuFilter.pay === "paid") list = list.filter(s => cache.payments.some(p => p.sid === s.id && p.month === selMonth));
+    else if (stuFilter.pay === "unpaid") list = list.filter(s => !cache.payments.some(p => p.sid === s.id && p.month === selMonth));
+
     const statusBadge = (s) => {
       if (s.status === "pre") return `<span class="badge-tag amber">پیش‌ثبت‌نام · در انتظار صدور</span>`;
       if (s.status === "manual") return `<span class="badge-tag indigo">رزرو دستی</span>`;
@@ -1039,52 +1128,125 @@
     };
 
     container.innerHTML = `
+      <div class="prod-kpi-grid">
+        <div class="prod-kpi-card clickable ${stuFilter.active === "active" && stuFilter.pay === "all" ? "active" : ""}" onclick="setStuFilter('active','active'); setStuFilter('pay','all');">
+          <div class="stat-icon emerald">${icon("user-check")}</div>
+          <div>
+            <div class="stat-label">هنرجویان فعال</div>
+            <div class="stat-value">${fa(activeTotal)} نفر</div>
+            <div class="prod-kpi-sub">از کل ${fa(allStudents.length)} پرونده</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card clickable ${stuFilter.active === "inactive" ? "active" : ""}" onclick="setStuFilter('active','inactive'); setStuFilter('pay','all');">
+          <div class="stat-icon indigo">${icon("users")}</div>
+          <div>
+            <div class="stat-label">غیرفعال / آرشیو</div>
+            <div class="stat-value">${fa(inactiveTotal)} نفر</div>
+            <div class="prod-kpi-sub">مخفی در حضور و غیاب</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card clickable ${stuFilter.pay === "paid" ? "active" : ""}" onclick="setStuFilter('active','active'); setStuFilter('pay','paid');">
+          <div class="stat-icon sky">${icon("credit-card")}</div>
+          <div>
+            <div class="stat-label">پرداخت‌شده (${esc(selMonthLabel)})</div>
+            <div class="stat-value">${fa(paidInMonthCount)} نفر</div>
+            <div class="prod-kpi-sub">دارای مجوز حضور و غیاب این ماه</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card clickable ${stuFilter.active === "incomplete" ? "active" : ""}" onclick="setStuFilter('active','incomplete'); setStuFilter('pay','all');">
+          <div class="stat-icon amber">${icon("alert-triangle")}</div>
+          <div>
+            <div class="stat-label">نیازمند تکمیل اطلاعات</div>
+            <div class="stat-value">${fa(incompleteManualCount)} نفر</div>
+            <div class="prod-kpi-sub">رزرو دستی / بدون شماره تماس</div>
+          </div>
+        </div>
+      </div>
+
       <div class="glass-card">
         <div class="card-header">
           <div class="card-title">${icon("graduation-cap")} فهرست هنرجویان (${fa(list.length)})</div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <button class="btn btn-sm btn-glass" onclick="openExcelImportModal('students')">${icon("upload")} ورود از اکسل</button>
-            <div class="search-bar">
-              ${icon("search")}
-              <input id="search-students" placeholder="جستجوی نام، کد هنرجویی (کد ملی) یا تلفن..." value="${esc(searchQuery.students || "")}" oninput="onSearch('students', this.value)">
-            </div>
           </div>
         </div>
-        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px; padding:8px 12px; border-radius:var(--radius-sm); background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle);">
-          کد هنرجویی هر فرد برابر <b>کد ملی</b> او است؛ برای هنرجویان «پیش‌ثبت‌نام»، کد هنرجویی پس از قطعی شدن ثبت‌نام صادر می‌شود.
+
+        <div class="prod-toolbar">
+          <div class="search-bar" style="min-width:0; width:100%;">
+            ${icon("search")}
+            <input id="search-students" placeholder="جستجوی نام، کد ملی، تلفن..." value="${esc(searchQuery.students || "")}" oninput="onSearch('students', this.value)">
+          </div>
+          <select id="stf-month" onchange="setStuFilter('month', this.value)">
+            ${mOpts.map(m => `<option value="${esc(m.key)}" ${m.key === selMonth ? "selected" : ""}>ماه بررسی: ${esc(m.label)}</option>`).join("")}
+          </select>
+          <select id="stf-active" onchange="setStuFilter('active', this.value)">
+            <option value="active" ${stuFilter.active === "active" ? "selected" : ""}>فقط هنرجویان فعال</option>
+            <option value="all" ${stuFilter.active === "all" ? "selected" : ""}>همه پرونده‌ها (فعال و غیرفعال)</option>
+            <option value="inactive" ${stuFilter.active === "inactive" ? "selected" : ""}>فقط غیرفعال‌ها / آرشیو</option>
+            <option value="incomplete" ${stuFilter.active === "incomplete" ? "selected" : ""}>رزرو دستی / اطلاعات ناقص</option>
+          </select>
+          <select id="stf-pay" onchange="setStuFilter('pay', this.value)">
+            <option value="all" ${stuFilter.pay === "all" ? "selected" : ""}>همه وضعیت‌های شهریه</option>
+            <option value="paid" ${stuFilter.pay === "paid" ? "selected" : ""}>پرداخت‌شده در ${esc(selMonthLabel)}</option>
+            <option value="unpaid" ${stuFilter.pay === "unpaid" ? "selected" : ""}>پرداخت‌نشده در ${esc(selMonthLabel)}</option>
+          </select>
         </div>
+
         <div class="table-wrapper">
           <table>
             <thead>
-              <tr><th>نام هنرجو</th><th>کد هنرجویی (کد ملی)</th><th>شماره تماس</th><th>کلاس و ساعت</th><th>شهریه</th><th>وضعیت این ماه</th><th>شعبه</th><th>عملیات</th></tr>
+              <tr><th>نام و وضعیت فعالیت</th><th>کد هنرجویی (کد ملی)</th><th>شماره تماس</th><th>کلاس و ساعت</th><th>شهریه ماهانه</th><th>وضعیت ${esc(selMonthLabel)}</th><th>عملیات</th></tr>
             </thead>
             <tbody>
               ${list.length ? list.map(s => {
                 const cls = classes.find(k => k.id === s.cid) || {};
-                const payRec = cache.payments.find(p => p.sid === s.id && p.month === curMonth);
+                const payRec = cache.payments.find(p => p.sid === s.id && p.month === selMonth);
+                const isActive = s.active !== false;
+                const needsInfo = s.source === "manual" || (!s.phone && s.status !== "pre");
+                const stuAllPays = cache.payments.filter(p => p.sid === s.id).sort((a, b) => String(b.month || "").localeCompare(String(a.month || "")));
                 return `
-                  <tr>
-                    <td><b>${esc(s.name)}</b></td>
+                  <tr class="${isActive ? "" : "stu-inactive-row"}">
+                    <td>
+                      <div style="display:flex; flex-direction:column; gap:3px;">
+                        <b>${esc(s.name)}</b>
+                        <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
+                          <button class="badge-tag ${isActive ? "emerald" : "rose"}" style="border:none; cursor:pointer;" onclick="toggleStudentActive(${jsStr(s.id)}, ${!isActive})" title="کلیک برای تغییر وضعیت فعال/غیرفعال">${isActive ? "فعال" : "غیرفعال"}</button>
+                          ${needsInfo ? `<span class="badge-tag amber" style="font-size:10px;">نیازمند تکمیل</span>` : ""}
+                        </div>
+                      </div>
+                    </td>
                     <td>${statusBadge(s)}</td>
-                    <td dir="ltr">${esc(s.phone || "-")}</td>
+                    <td dir="ltr">${s.phone ? `<a href="tel:${esc(s.phone)}" style="color:var(--accent); text-decoration:none; font-weight:600;">${esc(s.phone)}</a>` : `<span style="color:var(--text-muted);">-</span>`}</td>
                     <td>
                       <div>${esc(cls.name || "-")}</div>
                       ${s.slotLabel ? `<div style="font-size:11px; color:var(--accent);">${esc(s.slotLabel)}</div>` : ""}
+                      <div style="font-size:10.5px; color:var(--text-muted);">${esc(s.branch || "")}</div>
                     </td>
                     <td>${fa(s.fee)} تومان</td>
                     <td>
-                      ${payRec
-                        ? `<span class="badge-tag emerald">${icon("check")} پرداخت شده</span> <button class="btn btn-sm btn-glass" onclick="deleteDoc('payments',${jsStr(payRec.id)})" title="لغو پرداخت">${icon("x")}</button>`
-                        : `<button class="btn btn-sm btn-primary" onclick="quickPayTuition(${jsStr(s.id)}, ${+s.fee || 0})">ثبت شهریه</button>`}
+                      ${payRec ? `
+                        <div style="display:flex; flex-direction:column; gap:3px;">
+                          <span class="badge-tag emerald">${icon("check")} ${esc(formatMonthLabel(payRec.month))}${payRec.sessionsCount ? ` · ${fa(payRec.sessionsCount)} جلسه` : ""}</span>
+                          <div style="font-size:10.5px; color:var(--text-muted);">${fa(payRec.amount)} تومان · ${esc(payRec.method || "")}${payRec.recordedBy ? ` · ثبت: ${esc(payRec.recordedBy)}` : ""}</div>
+                          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                            <button class="btn btn-sm btn-glass" onclick="openStudentPaymentsModal(${jsStr(s.id)})" title="سوابق پرداخت ماهانه">${icon("history")} سوابق (${fa(stuAllPays.length)})</button>
+                            <button class="btn btn-sm btn-rose" onclick="deleteDoc('payments',${jsStr(payRec.id)})" title="لغو پرداخت ${esc(formatMonthLabel(payRec.month))}">${icon("x")}</button>
+                          </div>
+                        </div>
+                      ` : `
+                        <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
+                          <button class="btn btn-sm btn-primary" onclick="openPayTuitionModal(${jsStr(s.id)}, ${jsStr(selMonth)})">ثبت شهریه ${esc(JM[+selMonth.split('-')[1] - 1] || "")}</button>
+                          ${stuAllPays.length ? `<button class="btn btn-sm btn-glass" onclick="openStudentPaymentsModal(${jsStr(s.id)})" style="font-size:10.5px;">آخرین: ${esc(formatMonthLabel(stuAllPays[0].month))}</button>` : ""}
+                        </div>
+                      `}
                     </td>
-                    <td>${esc(s.branch || "-")}</td>
                     <td style="white-space:nowrap;">
-                      <button class="btn btn-sm btn-glass" onclick="openEditStudent(${jsStr(s.id)})" title="ویرایش">${icon("edit-3")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openEditStudent(${jsStr(s.id)})" title="${needsInfo ? "تکمیل اطلاعات پرونده" : "ویرایش"}">${icon("edit-3")}${needsInfo ? " تکمیل" : ""}</button>
                       <button class="btn btn-sm btn-rose" onclick="deleteDoc('students', ${jsStr(s.id)})" title="حذف">${icon("trash-2")}</button>
                     </td>
                   </tr>
                 `;
-              }).join("") : `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-muted);">هنرجویی یافت نشد.</td></tr>`}
+              }).join("") : `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">هنرجویی با این فیلتر یافت نشد.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1129,6 +1291,23 @@
       </details>
     `;
   }
+
+  window.setStuFilter = function (key, val) {
+    stuFilter[key] = val;
+    renderMainOnly();
+  };
+
+  window.toggleStudentActive = async function (id, nextActive) {
+    const s = cache.students.find(x => x.id === id);
+    if (!s) return;
+    if (s.source === "manual") {
+      toast("این مورد «رزرو دستی» است؛ ابتدا پرونده را با ویرایش تکمیل کنید.");
+      return openEditStudent(id);
+    }
+    await Store.api("PATCH", `/c/students/${id}`, { active: nextActive });
+    toast(nextActive ? `وضعیت «${s.name}» فعال شد.` : `«${s.name}» غیرفعال شد و در حضور و غیاب نمایش داده نمی‌شود.`);
+    await loadData();
+  };
 
   window.loadSlotOptions = async function (selectId, cid, currentKey) {
     const sel = $(selectId);
@@ -1228,6 +1407,13 @@
               <select id="es-slot"><option value="${esc(curSlotKey)}">${s.slotLabel ? esc(s.slotLabel) : "بدون رزرو ساعت"}</option></select>
             </div>
             <div class="form-group"><label>شهریه (تومان)</label><input id="es-fee" type="number" value="${+s.fee || 0}"></div>
+            <div class="form-group">
+              <label>وضعیت فعالیت در آموزشگاه</label>
+              <select id="es-active">
+                <option value="1" ${s.active !== false ? "selected" : ""}>فعال (نمایش در حضور و غیاب)</option>
+                <option value="0" ${s.active === false ? "selected" : ""}>غیرفعال / آرشیو</option>
+              </select>
+            </div>
             ${s.source !== "manual" ? `
               <div class="form-group">
                 <label>وضعیت</label>
@@ -1278,7 +1464,8 @@
       code: stVal === "paid" ? nid : "",
       birth: toLatinDigits($("es-birth")?.value.trim() || ""),
       parentPhone: toLatinDigits($("es-pphone")?.value.trim() || ""),
-      address: $("es-addr")?.value.trim() || ""
+      address: $("es-addr")?.value.trim() || "",
+      active: ($("es-active")?.value ?? "1") === "1"
     };
     if (stVal && stVal !== "manual") payload.status = stVal;
     await Store.api("PATCH", `/c/students/${id}`, payload);
@@ -1287,20 +1474,236 @@
     loadData();
   };
 
-  window.quickPayTuition = async function (sid, amount) {
+  window.openPayTuitionModal = function (sid, defaultMonth) {
+    const stu = cache.students.find(s => s.id === sid);
+    if (!stu) return;
+    const cls = cache.classes.find(k => k.id === stu.cid) || {};
+    const mOpts = getMonthOptions();
+    const selM = defaultMonth || stuFilter.month || getJalaliMonthKey(todayIso());
+    const fullSessions = Math.max(1, +cls.sessions || +settings.sessionsPerMonth || 4);
+    const fullFee = +stu.fee || +cls.fee || 0;
+    pendingCheckPhoto = "";
+
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:620px;">
+          <div class="modal-header">
+            <h3>${icon("credit-card", "icon-neon")} ثبت پرداخت شهریه: ${esc(stu.name)}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div style="font-size:12px; color:var(--text-muted); margin-bottom:12px; padding:9px 12px; border-radius:var(--radius-sm); background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle);">
+            کلاس: <b>${esc(cls.name || "-")}</b> · شهریه کامل ماه (${fa(fullSessions)} جلسه): <b>${fa(fullFee)} تومان</b> · ثبت‌کننده: <b>${esc(currentUser.name)}</b>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>مربوط به ماه شمسی *</label>
+              <select id="pay-month">
+                ${mOpts.map(m => `<option value="${esc(m.key)}" ${m.key === selM ? "selected" : ""}>${esc(m.label)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>تعداد جلسات این ماه (برای ثبت‌نام وسط ماه قابل تغییر)</label>
+              <select id="pay-sessions" onchange="recalcPayAmount(${fullSessions}, ${fullFee})">
+                ${Array.from({ length: Math.max(fullSessions, 8) }, (_, i) => i + 1).map(n =>
+                  `<option value="${n}" ${n === fullSessions ? "selected" : ""}>${fa(n)} جلسه${n === fullSessions ? " (کامل)" : (n < fullSessions ? " (وسط ماه / نیمه‌دوره)" : "")}</option>`
+                ).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>مبلغ پرداختی (تومان) *</label>
+              <input id="pay-amount" type="number" min="0" value="${fullFee}">
+            </div>
+            <div class="form-group">
+              <label>روش پرداخت</label>
+              <select id="pay-method" onchange="toggleInlineCheckFields('pay')">
+                <option value="کارتخوان">کارتخوان</option>
+                <option value="نقدی">نقدی</option>
+                <option value="کارت به کارت">کارت به کارت</option>
+                <option value="آنلاین">آنلاین</option>
+                <option value="چک">چک (ثبت در مدیریت چک‌ها)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>تاریخ شروع حضور در این ماه (اختیاری - وسط ماه)</label>
+              <input id="pay-start-j" dir="ltr" placeholder="مثلاً 1405/10/15">
+            </div>
+            <div class="form-group">
+              <label>یادداشت پرداخت</label>
+              <input id="pay-note" placeholder="توضیح دلخواه (مثلاً تخفیف یا هماهنگی)">
+            </div>
+          </div>
+
+          <div id="pay-check-fields" style="display:none; padding:12px; border-radius:var(--radius-md); background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle); margin-bottom:14px;">
+            <div style="font-size:12.5px; font-weight:800; margin-bottom:10px; color:var(--accent);">${icon("file-text")} مشخصات چک شهریه</div>
+            <div class="form-grid">
+              <div class="form-group"><label>شماره چک *</label><input id="pay-chk-no" dir="ltr" placeholder="شماره چک"></div>
+              <div class="form-group"><label>شناسه صیاد (۱۶ رقم)</label><input id="pay-chk-sayad" dir="ltr" maxlength="16" placeholder="۱۶ رقم صیاد"></div>
+              <div class="form-group"><label>نام بانک *</label><input id="pay-chk-bank" placeholder="مثلاً: ملی / ملت / صادرات"></div>
+              <div class="form-group"><label>صاحب چک</label><input id="pay-chk-owner" value="${esc(stu.name)}"></div>
+              <div class="form-group"><label>تاریخ سررسید (شمسی) *</label><input id="pay-chk-due" dir="ltr" placeholder="1405/11/15"></div>
+            </div>
+            <div class="chk-photo-box" id="pay-chk-photo-box">
+              <label class="btn btn-sm btn-glass" style="cursor:pointer;">
+                ${icon("camera")} انتخاب / عکس گرفتن از چک
+                <input type="file" accept="image/*" style="display:none;" onchange="handleCheckPhotoInput(event, 'pay-chk-photo-prev')">
+              </label>
+              <img id="pay-chk-photo-prev" class="chk-photo-preview" style="display:none;" alt="پیش‌نمایش چک">
+            </div>
+          </div>
+
+          <button class="btn btn-primary" style="width:100%;" onclick="submitPayTuition(${jsStr(sid)}, ${fullFee})">${icon("check")} ثبت قطعی شهریه</button>
+        </div>
+      </div>
+    `;
+  };
+
+  window.recalcPayAmount = function (fullSessions, fullFee) {
+    const sc = +($("pay-sessions")?.value || fullSessions);
+    const amtEl = $("pay-amount");
+    if (amtEl && fullSessions > 0) {
+      amtEl.value = Math.round((fullFee / fullSessions) * sc);
+    }
+  };
+
+  window.toggleInlineCheckFields = function (prefix) {
+    const method = $(`${prefix}-method`)?.value;
+    const box = $(`${prefix}-check-fields`);
+    if (box) box.style.display = method === "چک" ? "block" : "none";
+  };
+
+  window.handleCheckPhotoInput = async function (evt, previewId) {
+    const file = evt.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      pendingCheckPhoto = dataUrl;
+      const img = $(previewId);
+      if (img) {
+        img.src = dataUrl;
+        img.style.display = "block";
+      }
+      toast("تصویر چک با کیفیت بهینه آماده ثبت شد.");
+    } catch (e) {
+      toast(e.message || "خطا در پردازش تصویر چک");
+    }
+  };
+
+  window.submitPayTuition = async function (sid, fullFee) {
     const stu = cache.students.find(s => s.id === sid) || {};
+    const month = $("pay-month")?.value || getJalaliMonthKey(todayIso());
+    const sessionsCount = Math.max(1, +($("pay-sessions")?.value || 4));
+    const amount = Math.max(0, Math.round(+($("pay-amount")?.value || 0)));
+    const method = $("pay-method")?.value || "کارتخوان";
+    const startRaw = ($("pay-start-j")?.value || "").trim();
+    const startDate = startRaw ? jalaliInputToIso(startRaw) : "";
+    const note = ($("pay-note")?.value || "").trim();
     const branchKey = stu.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
-    await Store.api("POST", "/c/payments", {
+
+    if (amount <= 0) return toast("مبلغ پرداختی باید بزرگ‌تر از صفر باشد.");
+    if (startRaw && !startDate) return toast("فرمت تاریخ شروع معتبر نیست (مثال: 1405/10/15).");
+
+    let checkId = "";
+    if (method === "چک") {
+      const checkNo = ($("pay-chk-no")?.value || "").trim();
+      const bank = ($("pay-chk-bank")?.value || "").trim();
+      const dueJ = ($("pay-chk-due")?.value || "").trim();
+      const dueIso = jalaliInputToIso(dueJ);
+      if (!checkNo || !bank || !dueIso) return toast("شماره چک، نام بانک و تاریخ سررسید شمسی معتبر (مثلاً 1405/11/15) الزامی است.");
+      try {
+        const chkRes = await Store.api("POST", "/c/checks", {
+          checkNo,
+          sayad: toLatinDigits(($("pay-chk-sayad")?.value || "").trim()).replace(/\D/g, ""),
+          bank,
+          owner: ($("pay-chk-owner")?.value || stu.name || "").trim(),
+          amount,
+          dueDate: dueIso,
+          dueJalali: toLatinDigits(dueJ),
+          sourceType: "tuition",
+          relatedName: stu.name || "",
+          relatedId: sid,
+          status: "in_safe",
+          photoData: pendingCheckPhoto || "",
+          note: `شهریه ${formatMonthLabel(month)} (${sessionsCount} جلسه) - ${note}`.trim(),
+          recordedBy: currentUser.name,
+          recordedByUser: currentUser.username,
+          branchKey,
+          branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
+        });
+        checkId = chkRes?.id || "";
+      } catch (err) {
+        toast("خطا در ثبت چک: " + (err.message || "مطمئن شوید api.php جدید روی سرور آپلود شده است."));
+        return;
+      }
+    }
+
+    const existing = cache.payments.find(p => p.sid === sid && p.month === month);
+    const payload = {
       sid,
-      month: getJalaliMonthKey(todayIso()),
+      month,
       amount,
+      sessionsCount,
+      fullFee: fullFee || stu.fee || amount,
+      startDate,
       date: todayIso(),
-      method: "کارتخوان",
+      method,
+      checkId,
+      note,
+      recordedBy: currentUser.name,
+      recordedByUser: currentUser.username,
+      recordedAt: new Date().toISOString(),
       branchKey,
       branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
-    });
-    toast("پرداخت شهریه این ماه ثبت شد.");
-    loadData();
+    };
+    if (existing) {
+      await Store.api("PATCH", `/c/payments/${encodeURIComponent(existing.id)}`, payload);
+    } else {
+      await Store.api("POST", "/c/payments", payload);
+    }
+    pendingCheckPhoto = "";
+    closeModal();
+    toast(`شهریه ${formatMonthLabel(month)} (${fa(sessionsCount)} جلسه) ثبت شد.`);
+    await loadData();
+  };
+
+  window.openStudentPaymentsModal = function (sid) {
+    const stu = cache.students.find(s => s.id === sid);
+    if (!stu) return;
+    const pays = cache.payments.filter(p => p.sid === sid).sort((a, b) => String(b.month || "").localeCompare(String(a.month || "")));
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:680px;">
+          <div class="modal-header">
+            <h3>${icon("history", "icon-neon")} سوابق شهریه به تفکیک ماه: ${esc(stu.name)}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div style="margin-bottom:12px;">
+            <button class="btn btn-sm btn-primary" onclick="openPayTuitionModal(${jsStr(sid)}, ${jsStr(stuFilter.month || getJalaliMonthKey(todayIso()))})">${icon("plus")} ثبت شهریه ماه جدید</button>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead><tr><th>ماه</th><th>جلسات</th><th>مبلغ</th><th>روش</th><th>ثبت‌کننده</th><th>تاریخ ثبت</th><th>حذف</th></tr></thead>
+              <tbody>
+                ${pays.length ? pays.map(p => `
+                  <tr>
+                    <td><b>${esc(formatMonthLabel(p.month))}</b></td>
+                    <td>${fa(p.sessionsCount || 4)} جلسه</td>
+                    <td><b>${fa(p.amount)}</b> تومان</td>
+                    <td><span class="badge-tag sky">${esc(p.method || "کارتخوان")}</span></td>
+                    <td>${esc(p.recordedBy || "-")}</td>
+                    <td>${esc(getJalaliDateStr(p.date) || p.date || "-")}</td>
+                    <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('payments', ${jsStr(p.id)})">${icon("trash-2")}</button></td>
+                  </tr>
+                `).join("") : `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-muted);">پرداختی ثبت نشده است.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  window.quickPayTuition = function (sid) {
+    openPayTuitionModal(sid, stuFilter.month || getJalaliMonthKey(todayIso()));
   };
 
   /* ------------------- ۳. کلاس‌ها (متصل به دوره‌های آموزشگاه سایت) ------------------- */
@@ -1715,11 +2118,21 @@
       attState.date = "";
     }
 
-    const studentsInClass = selectedClass ? cache.students.filter(s => s.cid === selectedClass.id) : [];
-    const stuIdsInClass = new Set(studentsInClass.map(s => s.id));
+    const attMonthKey = `${attState.year}-${pad(attState.month)}`;
+    const allInClass = selectedClass ? cache.students.filter(s => s.cid === selectedClass.id) : [];
+    const stuIdsInClass = new Set(allInClass.map(s => s.id));
+    const paidStuIds = new Set(cache.payments.filter(p => p.month === attMonthKey).map(p => p.sid));
+    const activeInClass = allInClass.filter(s => s.active !== false);
+    const paidActiveCount = activeInClass.filter(s => paidStuIds.has(s.id)).length;
+    const studentsInClass = allInClass.filter(s => {
+      if (!attFilter.showInactive && s.active === false) return false;
+      if (attFilter.onlyPaid && !paidStuIds.has(s.id)) return false;
+      return true;
+    });
     const dateRecords = attState.date
       ? cache.attendance.filter(a => a.date === attState.date && (a.cid === selectedClass?.id || stuIdsInClass.has(a.sid)))
       : [];
+    const monthAttAll = cache.attendance.filter(a => getJalaliMonthKey(a.date) === attMonthKey && a.status === "حاضر");
 
     const presentCnt = studentsInClass.filter(s => dateRecords.some(a => a.sid === s.id && a.status === "حاضر")).length;
     const absentCnt = studentsInClass.filter(s => dateRecords.some(a => a.sid === s.id && a.status === "غایب")).length;
@@ -1793,24 +2206,50 @@
             </div>
           </div>
 
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
+            <button type="button" class="filter-toggle-chip ${attFilter.onlyPaid ? "active" : ""}" onclick="toggleAttFilter('onlyPaid')">
+              ${icon(attFilter.onlyPaid ? "check-circle" : "credit-card")} فقط پرداخت‌شده‌های ${esc(JM[attState.month - 1] || "")} (${fa(paidActiveCount)} نفر)
+            </button>
+            <button type="button" class="filter-toggle-chip ${attFilter.showInactive ? "active" : ""}" onclick="toggleAttFilter('showInactive')">
+              ${icon("users")} نمایش غیرفعال‌ها (${fa(allInClass.length - activeInClass.length)})
+            </button>
+          </div>
+
           ${studentsInClass.length ? `
             <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px;">
               برای هنرجویانی که هنوز ثبت‌نام نشده‌اند یا غیبت موجه دارند، هیچ گزینه‌ای نزنید (یا با زدن مجدد گزینه فعال / دکمه «لغو» وضعیت را به «ثبت نشده» برگردانید).
             </div>
             <div class="table-wrapper">
               <table>
-                <thead><tr><th>نام هنرجو</th><th>ساعت کلاس</th><th>تلفن</th><th>وضعیت جلسه</th><th>ثبت</th></tr></thead>
+                <thead><tr><th>نام هنرجو</th><th>ساعت و جلسات ماه</th><th>وضعیت جلسه</th><th>ثبت‌کننده</th><th>ثبت</th></tr></thead>
                 <tbody>
                   ${studentsInClass.map(s => {
                     const rec = dateRecords.find(a => a.sid === s.id);
                     const st = rec ? rec.status : "";
+                    const payRec = cache.payments.find(p => p.sid === s.id && p.month === attMonthKey);
+                    const paidSess = payRec?.sessionsCount ? +payRec.sessionsCount : (+selectedClass.sessions || 4);
+                    const attendedThisMonth = monthAttAll.filter(a => a.sid === s.id && (!a.cid || a.cid === selectedClass.id)).length;
+                    const beforeStart = payRec?.startDate && attState.date < payRec.startDate;
                     return `
-                      <tr>
-                        <td><b>${esc(s.name)}</b></td>
-                        <td>${esc(s.slotLabel || "-")}</td>
-                        <td dir="ltr">${esc(s.phone || "-")}</td>
+                      <tr class="${s.active === false ? "stu-inactive-row" : ""}">
                         <td>
-                          ${st === "حاضر" ? `<span class="badge-tag emerald">حاضر</span>` : st === "غایب" ? `<span class="badge-tag rose">غایب</span>` : `<span class="badge-tag amber">ثبت نشده</span>`}
+                          <b>${esc(s.name)}</b>
+                          <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:2px;">
+                            ${s.active === false ? `<span class="badge-tag rose" style="font-size:10px;">غیرفعال</span>` : ""}
+                            ${payRec ? `<span class="badge-tag emerald" style="font-size:10px;">پرداخت‌شده</span>` : `<span class="badge-tag amber" style="font-size:10px;">پرداخت‌نشده</span>`}
+                            ${beforeStart ? `<span class="badge-tag indigo" style="font-size:10px;">پیش از شروع ثبت‌نام</span>` : ""}
+                            ${s.source === "manual" ? `<span class="badge-tag amber" style="font-size:10px;">رزرو دستی</span>` : ""}
+                          </div>
+                        </td>
+                        <td>
+                          <div>${esc(s.slotLabel || "-")}</div>
+                          <div style="font-size:11px; color:var(--accent);">حضور ماه: ${fa(attendedThisMonth)} از ${fa(paidSess)} جلسه</div>
+                        </td>
+                        <td>
+                          ${st === "حاضر" ? `<span class="badge-tag emerald">حاضر</span>` : st === "غایب" ? `<span class="badge-tag rose">غایب</span>` : `<span class="badge-tag amber">${beforeStart ? "پیش از شروع" : "ثبت نشده"}</span>`}
+                        </td>
+                        <td>
+                          ${rec?.recordedBy ? `<span class="audit-pill">${icon("user-check")} ${esc(rec.recordedBy)}</span>` : `<span style="color:var(--text-light); font-size:11px;">-</span>`}
                         </td>
                         <td style="white-space:nowrap;">
                           <button class="btn btn-sm ${st === "حاضر" ? "btn-emerald" : "btn-glass"}" onclick="markAtt(${jsStr(s.id)},${jsStr(selectedClass.id)},'حاضر',${jsStr(attState.date)})" title="${st === "حاضر" ? "کلیک مجدد برای برداشتن حضور" : "ثبت حضور"}">${icon("check")} حاضر</button>
@@ -1823,7 +2262,7 @@
                 </tbody>
               </table>
             </div>
-          ` : `<div style="text-align:center; padding:24px; color:var(--text-muted);">هنرجویی در این کلاس ثبت‌نام نشده است.</div>`}
+          ` : `<div style="text-align:center; padding:24px; color:var(--text-muted);">${attFilter.onlyPaid ? `هیچ هنرجوی فعالی با شهریه پرداخت‌شده برای ${esc(JM[attState.month - 1] || "")} در این کلاس یافت نشد. می‌توانید دکمه «فقط پرداخت‌شده‌ها» را خاموش کنید تا همه فعال‌ها دیده شوند.` : "هنرجوی فعالی در این کلاس ثبت‌نام نشده است."}</div>`}
         ` : `
           <div style="text-align:center; padding:28px; color:var(--text-muted);">
             ${!attState.tid ? "ابتدا استاد مورد نظر را از منوی اول انتخاب کنید." : (!attState.cid ? "کلاس مورد نظر این استاد را انتخاب کنید." : "جلسه مورد نظر را انتخاب کنید.")}
@@ -1896,6 +2335,11 @@
     renderMainOnly();
   };
 
+  window.toggleAttFilter = function (key) {
+    attFilter[key] = !attFilter[key];
+    renderMainOnly();
+  };
+
   window.markAtt = async function (sid, cid, status, targetDate) {
     const date = targetDate || attState.date || todayIso();
     const stu = cache.students.find(s => s.id === sid) || {};
@@ -1907,11 +2351,12 @@
       await loadData();
       return;
     }
+    const audit = { recordedBy: currentUser.name, recordedByUser: currentUser.username, recordedAt: new Date().toISOString() };
     if (existing) {
-      await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status, cid });
+      await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status, cid, ...audit });
     } else {
       await Store.api("POST", "/c/attendance", {
-        sid, cid, date, status, branchKey,
+        sid, cid, date, status, branchKey, ...audit,
         branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
       });
     }
@@ -1941,22 +2386,30 @@
 
   window.markAllAttPresent = async function (cid, targetDate) {
     const date = targetDate || attState.date || todayIso();
-    const list = cache.students.filter(s => s.cid === cid);
+    const attMonthKey = `${attState.year}-${pad(attState.month)}`;
+    const paidStuIds = new Set(cache.payments.filter(p => p.month === attMonthKey).map(p => p.sid));
+    const list = cache.students.filter(s => {
+      if (s.cid !== cid) return false;
+      if (!attFilter.showInactive && s.active === false) return false;
+      if (attFilter.onlyPaid && !paidStuIds.has(s.id)) return false;
+      return true;
+    });
     if (!list.length) return;
+    const audit = { recordedBy: currentUser.name, recordedByUser: currentUser.username, recordedAt: new Date().toISOString() };
     for (const s of list) {
       const existing = cache.attendance.find(a => a.sid === s.id && a.date === date && (!a.cid || a.cid === cid));
       if (existing && existing.status === "حاضر") continue;
       const branchKey = s.branchKey || (Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch());
       if (existing) {
-        await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status: "حاضر", cid });
+        await Store.api("PATCH", `/c/attendance/${encodeURIComponent(existing.id)}`, { status: "حاضر", cid, ...audit });
       } else {
         await Store.api("POST", "/c/attendance", {
-          sid: s.id, cid, date, status: "حاضر", branchKey,
+          sid: s.id, cid, date, status: "حاضر", branchKey, ...audit,
           branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
         });
       }
     }
-    toast("حضور همه هنرجویان این جلسه ثبت شد.");
+    toast("حضور همه هنرجویان نمایش‌داده‌شده ثبت شد.");
     await loadData();
   };
 
@@ -2792,7 +3245,7 @@
         </div>
         <div class="table-wrapper">
           <table>
-            <thead><tr><th>تاریخ</th><th>ساز / کالا</th><th>تعداد</th><th>مبلغ کل</th><th>خریدار</th><th>روش</th><th>شعبه</th><th>عملیات</th></tr></thead>
+            <thead><tr><th>تاریخ</th><th>ساز / کالا</th><th>تعداد</th><th>مبلغ کل</th><th>خریدار</th><th>روش و ثبت‌کننده</th><th>شعبه</th><th>عملیات</th></tr></thead>
             <tbody>
               ${list.length ? list.map(s => `
                 <tr>
@@ -2801,7 +3254,10 @@
                   <td>${fa(s.qty)}</td>
                   <td><b>${fa(s.total)}</b> تومان</td>
                   <td>${esc(s.customer || "-")}</td>
-                  <td><span class="badge-tag sky">${esc(s.payMethod || "کارتخوان")}</span></td>
+                  <td>
+                    <span class="badge-tag ${s.payMethod === "چک" ? "amber" : "sky"}">${esc(s.payMethod || "کارتخوان")}</span>
+                    ${s.seller ? `<div class="audit-pill" style="margin-top:2px;">${icon("user-check")} ${esc(s.seller)}</div>` : ""}
+                  </td>
                   <td>${esc(s.branch || "-")}</td>
                   <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('sales', ${jsStr(s.id)})">${icon("trash-2")}</button></td>
                 </tr>
@@ -2835,7 +3291,29 @@
             <div class="form-group"><label>خریدار</label><input id="sale-customer" placeholder="نام خریدار"></div>
             <div class="form-group">
               <label>روش پرداخت</label>
-              <select id="sale-method"><option>کارتخوان</option><option>نقدی</option><option>کارت به کارت</option></select>
+              <select id="sale-method" onchange="toggleInlineCheckFields('sale')">
+                <option value="کارتخوان">کارتخوان</option>
+                <option value="نقدی">نقدی</option>
+                <option value="کارت به کارت">کارت به کارت</option>
+                <option value="چک">چک (ثبت در مدیریت چک‌ها)</option>
+              </select>
+            </div>
+          </div>
+          <div id="sale-check-fields" style="display:none; padding:12px; border-radius:var(--radius-md); background:var(--glass-bg-subtle); border:1px solid var(--glass-border-subtle); margin-bottom:14px;">
+            <div style="font-size:12.5px; font-weight:800; margin-bottom:10px; color:var(--accent);">${icon("file-text")} مشخصات چک فروش</div>
+            <div class="form-grid">
+              <div class="form-group"><label>شماره چک *</label><input id="sale-chk-no" dir="ltr" placeholder="شماره چک"></div>
+              <div class="form-group"><label>شناسه صیاد (۱۶ رقم)</label><input id="sale-chk-sayad" dir="ltr" maxlength="16" placeholder="۱۶ رقم صیاد"></div>
+              <div class="form-group"><label>نام بانک *</label><input id="sale-chk-bank" placeholder="مثلاً: ملی / ملت / صادرات"></div>
+              <div class="form-group"><label>صاحب چک</label><input id="sale-chk-owner" placeholder="نام صادرکننده چک"></div>
+              <div class="form-group"><label>تاریخ سررسید (شمسی) *</label><input id="sale-chk-due" dir="ltr" placeholder="1405/11/15"></div>
+            </div>
+            <div class="chk-photo-box">
+              <label class="btn btn-sm btn-glass" style="cursor:pointer;">
+                ${icon("camera")} انتخاب / عکس گرفتن از چک
+                <input type="file" accept="image/*" style="display:none;" onchange="handleCheckPhotoInput(event, 'sale-chk-photo-prev')">
+              </label>
+              <img id="sale-chk-photo-prev" class="chk-photo-preview" style="display:none;" alt="پیش‌نمایش چک">
             </div>
           </div>
           <button class="btn btn-primary" onclick="submitSale()">${icon("check")} ثبت فاکتور فروش</button>
@@ -2874,9 +3352,45 @@
     }
     const branchKey = Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch();
     const customer = $("sale-customer").value.trim() || "مشتری حضوری";
+    const payMethod = $("sale-method").value;
+    const total = qty * price;
+    let checkId = "";
+
+    if (payMethod === "چک") {
+      const checkNo = ($("sale-chk-no")?.value || "").trim();
+      const bank = ($("sale-chk-bank")?.value || "").trim();
+      const dueJ = ($("sale-chk-due")?.value || "").trim();
+      const dueIso = jalaliInputToIso(dueJ);
+      if (!checkNo || !bank || !dueIso) return toast("شماره چک، نام بانک و تاریخ سررسید شمسی معتبر (مثلاً 1405/11/15) الزامی است.");
+      try {
+        const chkRes = await Store.api("POST", "/c/checks", {
+          checkNo,
+          sayad: toLatinDigits(($("sale-chk-sayad")?.value || "").trim()).replace(/\D/g, ""),
+          bank,
+          owner: ($("sale-chk-owner")?.value || customer).trim(),
+          amount: total,
+          dueDate: dueIso,
+          dueJalali: toLatinDigits(dueJ),
+          sourceType: "sale",
+          relatedName: `${customer} (${prodName})`,
+          status: "in_safe",
+          photoData: pendingCheckPhoto || "",
+          note: `فروش ${qty} عدد ${prodName}`,
+          recordedBy: currentUser.name,
+          recordedByUser: currentUser.username,
+          branchKey,
+          branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
+        });
+        checkId = chkRes?.id || "";
+      } catch (err) {
+        toast("خطا در ثبت چک: " + (err.message || "مطمئن شوید api.php جدید روی سرور آپلود شده است."));
+        return;
+      }
+    }
+
     await Store.api("POST", "/c/sales", {
-      date: todayIso(), product: prodName, productId: prodId || "", qty, price, total: qty * price,
-      customer, seller: currentUser.name, payMethod: $("sale-method").value,
+      date: todayIso(), product: prodName, productId: prodId || "", qty, price, total,
+      customer, seller: currentUser.name, sellerUser: currentUser.username, payMethod, checkId,
       branchKey, branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
     });
     if (prod) {
@@ -2888,83 +3402,709 @@
         stockHistory: appendStockLog(prod, "sale", newStock - oldStock, oldStock, newStock, `فروش به ${customer}`)
       });
     }
-    toast("فاکتور فروش ثبت شد و موجودی انبار به‌روز شد.");
+    pendingCheckPhoto = "";
+    toast(payMethod === "چک" ? "فاکتور فروش و چک مربوطه با موفقیت ثبت شدند." : "فاکتور فروش ثبت شد و موجودی انبار به‌روز شد.");
     loadData();
   };
 
-  /* ------------------- ۷. مشتریان و CRM ------------------- */
+  /* ------------------- ۷. مشتریان و پیگیری (CRM پیشرفته) ------------------- */
+  function getStaffChoices() {
+    if (cache.staffList && cache.staffList.length) return cache.staffList;
+    if (cache.users && cache.users.length) {
+      return cache.users.filter(u => u.role === "manager" || u.role === "admin").map(u => ({ username: u.username, name: u.name || u.username, role: u.role, branch: u.branch }));
+    }
+    return currentUser ? [{ username: currentUser.username, name: currentUser.name, role: currentUser.role, branch: currentUser.branch }] : [];
+  }
+
   function renderCRM(container) {
-    const list = filterList(cache.customers, "crm", ["name", "phone", "interest", "status", "branch"]);
+    const isMgr = currentUser && currentUser.role === "manager";
+    const staff = getStaffChoices();
+    const statuses = settings.leadStatuses || ["جدید", "در حال مشاوره ساز", "بازدید حضوری / تست ساز", "ثبت‌نام در دوره / خرید موفق", "پایان پیگیری"];
+
+    let list = filterList(cache.customers, "crm", ["name", "phone", "interest", "requestDetail", "note", "status", "staff", "createdBy", "assignedToName", "branch"]);
+    if (crmFilter.status !== "all") list = list.filter(c => (c.status || "") === crmFilter.status);
+    if (crmFilter.assigned === "mine") {
+      list = list.filter(c => c.assignedTo === currentUser.username || c.assignedToName === currentUser.name || c.staff === currentUser.name);
+    } else if (crmFilter.assigned !== "all") {
+      list = list.filter(c => c.assignedTo === crmFilter.assigned || c.assignedToName === crmFilter.assigned);
+    }
+
+    list = [...list].sort((a, b) => (Number(b.updatedAt || b.createdAt) || 0) - (Number(a.updatedAt || a.createdAt) || 0));
+
     container.innerHTML = `
       <div class="glass-card">
         <div class="card-header">
-          <div class="card-title">${icon("users")} مشتریان و سرنخ‌ها (${fa(list.length)})</div>
-          <div class="search-bar">
-            ${icon("search")}
-            <input id="search-crm" placeholder="جستجوی نام، تلفن یا ساز..." value="${esc(searchQuery.crm || "")}" oninput="onSearch('crm', this.value)">
+          <div class="card-title">${icon("users")} مشتریان و پیگیری‌ها (${fa(list.length)})</div>
+          <div class="prod-header-actions">
+            <button class="btn btn-sm btn-primary" onclick="openCRMModal('')">${icon("plus")} ثبت مشتری / سرنخ جدید</button>
           </div>
         </div>
+
+        <div class="prod-toolbar">
+          <div class="search-bar" style="min-width:0; width:100%;">
+            ${icon("search")}
+            <input id="search-crm" placeholder="جستجوی نام، تلفن، درخواست (مثلاً هنگ‌درام)، یادداشت یا مسئول..." value="${esc(searchQuery.crm || "")}" oninput="onSearch('crm', this.value)">
+          </div>
+          <select id="crmf-status" onchange="setCrmFilter('status', this.value)">
+            <option value="all" ${crmFilter.status === "all" ? "selected" : ""}>همه وضعیت‌ها</option>
+            ${statuses.map(st => `<option value="${esc(st)}" ${crmFilter.status === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
+          </select>
+          <select id="crmf-assigned" onchange="setCrmFilter('assigned', this.value)">
+            <option value="all" ${crmFilter.assigned === "all" ? "selected" : ""}>همه مسئولان پیگیری</option>
+            <option value="mine" ${crmFilter.assigned === "mine" ? "selected" : ""}>فقط ارجاع‌شده به من</option>
+            ${staff.map(u => `<option value="${esc(u.username)}" ${crmFilter.assigned === u.username ? "selected" : ""}>مسئول: ${esc(u.name)}</option>`).join("")}
+          </select>
+        </div>
+
+        <div class="crm-cards-grid">
+          ${list.length ? list.map(c => {
+            const detailText = c.requestDetail || c.note || "جزئیاتی ثبت نشده است — برای افزودن جزئیات کلیک کنید.";
+            const logsCount = Array.isArray(c.followUps) ? c.followUps.length : 0;
+            const creator = c.createdBy || c.staff || "";
+            const assignee = c.assignedToName || c.staff || "";
+            return `
+              <div class="crm-card" onclick="openCRMDetailModal(${jsStr(c.id)})">
+                <div class="crm-card-top">
+                  <div>
+                    <b style="font-size:14.5px;">${esc(c.name)}</b>
+                    <div style="margin-top:3px; display:flex; gap:5px; flex-wrap:wrap;">
+                      <span class="badge-tag sky">${esc(c.interest || "مشاوره")}</span>
+                      <span class="badge-tag ${c.status === "جدید" ? "amber" : (String(c.status || "").includes("موفق") ? "emerald" : "indigo")}">${esc(c.status || "جدید")}</span>
+                    </div>
+                  </div>
+                  ${c.phone ? `<a class="crm-call-btn" href="tel:${esc(c.phone)}" onclick="event.stopPropagation();" title="تماس مستقیم">${icon("phone")} ${esc(c.phone)}</a>` : ""}
+                </div>
+
+                <div class="crm-detail-highlight">
+                  ${esc(detailText)}
+                </div>
+
+                <div class="crm-meta-row">
+                  ${creator ? `<span class="audit-pill">${icon("user-check")} ثبت: <b>${esc(creator)}</b></span>` : ""}
+                  ${assignee && assignee !== creator ? `<span class="audit-pill">${icon("send")} مسئول: <b>${esc(assignee)}</b></span>` : ""}
+                  ${c.next ? `<span class="audit-pill">${icon("clock")} پیگیری: <b>${esc(getJalaliDateStr(c.next) || c.next)}</b></span>` : ""}
+                  ${logsCount > 0 ? `<span class="badge-tag sky" style="font-size:10px;">${fa(logsCount)} یادداشت پیگیری</span>` : ""}
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding-top:8px; border-top:1px solid var(--glass-border-subtle);" onclick="event.stopPropagation();">
+                  <span style="font-size:11px; color:var(--text-muted);">${esc(c.branch || "")}</span>
+                  <div style="display:flex; gap:5px;">
+                    <button class="btn btn-sm btn-primary" onclick="openCRMDetailModal(${jsStr(c.id)})">${icon("eye")} جزئیات و پیگیری</button>
+                    <button class="btn btn-sm btn-glass" onclick="openCRMModal(${jsStr(c.id)})" title="ویرایش">${icon("edit-3")}</button>
+                    <button class="btn btn-sm btn-rose" onclick="deleteDoc('customers', ${jsStr(c.id)})" title="حذف">${icon("trash-2")}</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("") : `<div style="grid-column:1/-1; text-align:center; padding:28px; color:var(--text-muted);">موردی با این فیلتر یافت نشد.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  window.setCrmFilter = function (k, v) {
+    crmFilter[k] = v;
+    renderMainOnly();
+  };
+
+  window.openCRMModal = function (id) {
+    const isEdit = Boolean(id);
+    const c = isEdit ? cache.customers.find(x => x.id === id) : null;
+    if (isEdit && !c) return;
+    const isMgr = currentUser && currentUser.role === "manager";
+    const staff = getStaffChoices();
+    const sources = settings.leadSources || [];
+    const instruments = settings.instruments || [];
+    const statuses = settings.leadStatuses || ["جدید", "در حال مشاوره ساز", "بازدید حضوری / تست ساز", "ثبت‌نام در دوره / خرید موفق", "پایان پیگیری"];
+    const defBranch = c ? (c.branchKey || "gonbad") : (Store.getActiveBranch() === "minudasht" ? "minudasht" : "gonbad");
+    const defAssignee = c?.assignedTo || currentUser?.username || "";
+
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:660px;">
+          <div class="modal-header">
+            <h3>${icon(isEdit ? "edit-3" : "plus", "icon-neon")} ${isEdit ? `ویرایش سرنخ: ${esc(c.name)}` : "ثبت مشتری / سرنخ جدید"}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label>نام و نام خانوادگی مراجع *</label><input id="cm-name" value="${esc(c?.name || "")}" placeholder="مثلاً: محمد کریمی"></div>
+            <div class="form-group"><label>شماره تماس *</label><input id="cm-phone" type="tel" dir="ltr" value="${esc(c?.phone || "")}" placeholder="0911..."></div>
+            <div class="form-group">
+              <label>ساز / موضوع علاقه‌مندی</label>
+              <select id="cm-interest">
+                ${instruments.map(i => `<option value="${esc(i)}" ${(c?.interest || "") === i ? "selected" : ""}>${esc(i)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>وضعیت پیگیری</label>
+              <select id="cm-status">
+                ${statuses.map(st => `<option value="${esc(st)}" ${(c?.status || "جدید") === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group" style="grid-column:1/-1;">
+              <label>جزئیات درخواست مشتری (مهم‌ترین بخش — مدل، بودجه، کلاس و...) *</label>
+              <textarea id="cm-detail" rows="3" placeholder="مثلاً: هنگ‌درام ۹ نت استیل رِ مینور تا ۱۵ میلیون می‌خواد، گفته جمعه میاد برای تست ساز">${esc(c?.requestDetail || c?.note || "")}</textarea>
+            </div>
+            <div class="form-group">
+              <label>منبع آشنایی (در جزئیات ذخیره می‌شود)</label>
+              <select id="cm-source">
+                ${sources.map(s => `<option value="${esc(s)}" ${(c?.source || "") === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>تاریخ پیگیری بعدی (شمسی)</label>
+              <input id="cm-next" dir="ltr" value="${esc(c?.next ? getJalaliDateStr(c.next).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)) : "")}" placeholder="1405/10/10">
+            </div>
+            <div class="form-group">
+              <label>شعبه</label>
+              <select id="cm-branch">
+                <option value="gonbad" ${defBranch === "gonbad" ? "selected" : ""}>گنبدکاووس</option>
+                <option value="minudasht" ${defBranch === "minudasht" ? "selected" : ""}>مینودشت</option>
+              </select>
+            </div>
+            ${isMgr ? `
+              <div class="form-group">
+                <label>ارجاع / مسئول پیگیری</label>
+                <select id="cm-assigned">
+                  ${staff.map(u => `<option value="${esc(u.username)}" ${defAssignee === u.username ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
+                </select>
+              </div>
+            ` : ""}
+            <div class="form-group" style="grid-column:1/-1;">
+              <label>یادداشت تکمیلی</label>
+              <input id="cm-note" value="${esc(c?.note || "")}" placeholder="توضیح اضافی">
+            </div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" onclick="saveCRMModal(${jsStr(id || "")})">${icon("check")} ${isEdit ? "ذخیره تغییرات" : "ثبت مشتری و سرنخ"}</button>
+        </div>
+      </div>
+    `;
+  };
+
+  window.saveCRMModal = async function (id) {
+    const isEdit = Boolean(id);
+    const existing = isEdit ? cache.customers.find(x => x.id === id) : null;
+    const name = ($("cm-name")?.value || "").trim();
+    const phone = toLatinDigits(($("cm-phone")?.value || "").trim());
+    const requestDetail = ($("cm-detail")?.value || "").trim();
+    const nextRaw = ($("cm-next")?.value || "").trim();
+    const nextIso = nextRaw ? jalaliInputToIso(nextRaw) : "";
+    if (!name || !phone) return toast("نام و شماره تماس الزامی است.");
+    if (nextRaw && !nextIso) return toast("فرمت تاریخ پیگیری بعدی معتبر نیست (مثال: 1405/10/10).");
+
+    const branchKey = $("cm-branch")?.value || "gonbad";
+    const staff = getStaffChoices();
+    const assignedUser = $("cm-assigned")?.value || existing?.assignedTo || currentUser.username;
+    const assignedObj = staff.find(u => u.username === assignedUser);
+    const assignedName = assignedObj ? assignedObj.name : (existing?.assignedToName || currentUser.name);
+
+    const payload = {
+      name,
+      phone,
+      interest: $("cm-interest")?.value || "",
+      status: $("cm-status")?.value || "جدید",
+      requestDetail,
+      note: ($("cm-note")?.value || "").trim() || requestDetail,
+      source: $("cm-source")?.value || "",
+      next: nextIso,
+      branchKey,
+      branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس",
+      assignedTo: assignedUser,
+      assignedToName: assignedName,
+      staff: assignedName,
+      updatedBy: currentUser.name,
+      updatedByUser: currentUser.username
+    };
+
+    if (isEdit) {
+      await Store.api("PATCH", `/c/customers/${id}`, payload);
+      toast("اطلاعات مشتری به‌روزرسانی شد.");
+    } else {
+      payload.createdBy = currentUser.name;
+      payload.createdByUser = currentUser.username;
+      payload.followUps = [{
+        at: new Date().toISOString(),
+        date: todayIso(),
+        by: currentUser.name,
+        text: requestDetail ? `ثبت اولیه: ${requestDetail}` : "سرنخ جدید ثبت شد."
+      }];
+      await Store.api("POST", "/c/customers", payload);
+      toast("مشتری جدید ثبت شد.");
+    }
+    closeModal();
+    await loadData();
+  };
+
+  window.openCRMDetailModal = function (id) {
+    const c = cache.customers.find(x => x.id === id);
+    if (!c) return;
+    const isMgr = currentUser && currentUser.role === "manager";
+    const staff = getStaffChoices();
+    const statuses = settings.leadStatuses || ["جدید", "در حال مشاوره ساز", "بازدید حضوری / تست ساز", "ثبت‌نام در دوره / خرید موفق", "پایان پیگیری"];
+    const logs = Array.isArray(c.followUps) ? [...c.followUps].reverse() : [];
+
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:680px;">
+          <div class="modal-header">
+            <h3>${icon("users", "icon-neon")} پرونده پیگیری: ${esc(c.name)}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              ${c.phone ? `<a class="btn btn-emerald" href="tel:${esc(c.phone)}">${icon("phone")} تماس با ${esc(c.phone)}</a>` : ""}
+              <button class="btn btn-glass" onclick="openCRMModal(${jsStr(c.id)})">${icon("edit-3")} ویرایش اطلاعات</button>
+            </div>
+            <span class="badge-tag sky">${esc(c.branch || "-")}</span>
+          </div>
+
+          <div class="crm-detail-highlight" style="margin-bottom:12px;">
+            <div style="font-size:11px; color:var(--text-muted); margin-bottom:3px;">جزئیات درخواست مشتری:</div>
+            <b>${esc(c.requestDetail || c.note || "جزئیاتی ثبت نشده است.")}</b>
+            ${c.interest ? `<div style="margin-top:6px;"><span class="badge-tag indigo">${esc(c.interest)}</span></div>` : ""}
+          </div>
+
+          <div class="form-grid" style="font-size:12.5px;">
+            <div><b>ثبت‌کننده اولیه:</b> ${esc(c.createdBy || c.staff || "-")}</div>
+            <div><b>مسئول پیگیری فعلی:</b> ${esc(c.assignedToName || c.staff || "-")}</div>
+            <div><b>منبع آشنایی:</b> ${esc(c.source || "-")}</div>
+            <div><b>تاریخ پیگیری بعدی:</b> ${esc(c.next ? getJalaliDateStr(c.next) : "-")}</div>
+            <div class="form-group">
+              <label>تغییر سریع وضعیت</label>
+              <select onchange="updateCustomerStatus(${jsStr(c.id)}, this.value)">
+                ${statuses.map(st => `<option value="${esc(st)}" ${(c.status || "") === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
+              </select>
+            </div>
+            ${isMgr ? `
+              <div class="form-group">
+                <label>ارجاع به همکار (مدیر کل)</label>
+                <select onchange="reassignCRMLead(${jsStr(c.id)}, this.value)">
+                  ${staff.map(u => `<option value="${esc(u.username)}" ${(c.assignedTo || "") === u.username ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
+                </select>
+              </div>
+            ` : ""}
+          </div>
+
+          <div style="margin-top:16px; border-top:1px solid var(--glass-border-subtle); padding-top:12px;">
+            <b style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:8px;">${icon("history")} تاریخچه تماس‌ها و پیگیری‌ها (${fa(logs.length)})</b>
+            <div style="display:flex; gap:8px; margin-bottom:8px;">
+              <input id="crm-new-log" placeholder="مثلاً: تماس گرفته شد، قرار شد شنبه بیاد گالری...">
+              <button class="btn btn-primary" onclick="addCRMFollowUp(${jsStr(c.id)})">${icon("send")} ثبت</button>
+            </div>
+            <div class="crm-timeline">
+              ${logs.length ? logs.map(l => `
+                <div class="crm-timeline-item">
+                  <div>${esc(l.text)}</div>
+                  <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">ثبت توسط <b>${esc(l.by || "-")}</b> · ${esc(getJalaliDateStr(l.date) || l.date || "")}</div>
+                </div>
+              `).join("") : `<div style="text-align:center; padding:14px; color:var(--text-muted); font-size:12px;">هنوز یادداشت پیگیری ثبت نشده است.</div>`}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  window.addCRMFollowUp = async function (id) {
+    const c = cache.customers.find(x => x.id === id);
+    if (!c) return;
+    const text = ($("crm-new-log")?.value || "").trim();
+    if (!text) return toast("متن پیگیری را وارد کنید.");
+    const nextLogs = Array.isArray(c.followUps) ? [...c.followUps] : [];
+    nextLogs.push({ at: new Date().toISOString(), date: todayIso(), by: currentUser.name, byUser: currentUser.username, text });
+    await Store.api("PATCH", `/c/customers/${id}`, {
+      followUps: nextLogs,
+      updatedBy: currentUser.name,
+      updatedAt: Date.now()
+    });
+    toast("گزارش پیگیری ثبت شد.");
+    await loadData();
+    openCRMDetailModal(id);
+  };
+
+  window.reassignCRMLead = async function (id, targetUsername) {
+    const staff = getStaffChoices();
+    const u = staff.find(x => x.username === targetUsername);
+    const targetName = u ? u.name : targetUsername;
+    const c = cache.customers.find(x => x.id === id);
+    const nextLogs = Array.isArray(c?.followUps) ? [...c.followUps] : [];
+    nextLogs.push({ at: new Date().toISOString(), date: todayIso(), by: currentUser.name, text: `ارجاع سرنخ به «${targetName}» توسط ${currentUser.name}` });
+    await Store.api("PATCH", `/c/customers/${id}`, {
+      assignedTo: targetUsername,
+      assignedToName: targetName,
+      staff: targetName,
+      followUps: nextLogs,
+      updatedBy: currentUser.name
+    });
+    toast(`سرنخ به «${targetName}» ارجاع داده شد.`);
+    await loadData();
+    openCRMDetailModal(id);
+  };
+
+  window.updateCustomerStatus = async function (id, status) {
+    const c = cache.customers.find(x => x.id === id);
+    const nextLogs = Array.isArray(c?.followUps) ? [...c.followUps] : [];
+    nextLogs.push({ at: new Date().toISOString(), date: todayIso(), by: currentUser.name, text: `تغییر وضعیت به «${status}»` });
+    await Store.api("PATCH", `/c/customers/${id}`, { status, followUps: nextLogs, updatedBy: currentUser.name });
+    toast("وضعیت به‌روزرسانی شد.");
+    await loadData();
+  };
+
+  /* ------------------- ۷.۵ مدیریت چک‌ها (ثبت، تصویر چک، پیگیری سررسید و خرج‌کرد) ------------------- */
+  const CHECK_STATUS_META = {
+    in_safe: { label: "در صندوق / موجود", badge: "sky" },
+    deposited: { label: "واگذار به بانک", badge: "indigo" },
+    spent: { label: "خرج‌شده", badge: "amber" },
+    cleared: { label: "پاس‌شده", badge: "emerald" },
+    bounced: { label: "برگشتی", badge: "rose" }
+  };
+
+  function renderChecks(container) {
+    const all = cache.checks || [];
+    const today = todayIso();
+    const isMgr = currentUser && (currentUser.role === "manager" || currentUser.branch === "all");
+    const scoped = isMgr && chkFilter.branch !== "all" ? all.filter(c => c.branchKey === chkFilter.branch) : all;
+
+    const inSafe = scoped.filter(c => c.status === "in_safe");
+    const dueSoon = scoped.filter(c => (c.status === "in_safe" || c.status === "deposited") && c.dueDate && c.dueDate >= today && ((new Date(c.dueDate) - new Date(today)) / 86400000) <= 7);
+    const overdue = scoped.filter(c => (c.status === "in_safe" || c.status === "deposited") && c.dueDate && c.dueDate < today);
+    const spentList = scoped.filter(c => c.status === "spent" || c.status === "cleared");
+    const bouncedList = scoped.filter(c => c.status === "bounced");
+    const sumAmt = (arr) => arr.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+
+    let list = filterList(scoped, "checks", ["checkNo", "sayad", "bank", "owner", "relatedName", "spentTo", "spentReason", "note", "recordedBy"]);
+    if (chkFilter.status !== "all") list = list.filter(c => (c.status || "in_safe") === chkFilter.status);
+
+    list = [...list].sort((a, b) => {
+      if (chkFilter.sort === "due_desc") return String(b.dueDate || "").localeCompare(String(a.dueDate || ""));
+      if (chkFilter.sort === "amount_desc") return (Number(b.amount) || 0) - (Number(a.amount) || 0);
+      if (chkFilter.sort === "newest") return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      return String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999"));
+    });
+
+    container.innerHTML = `
+      <div class="prod-kpi-grid">
+        <div class="prod-kpi-card clickable ${chkFilter.status === "in_safe" ? "active" : ""}" onclick="setChkFilter('status','in_safe')">
+          <div class="stat-icon sky">${icon("file-text")}</div>
+          <div>
+            <div class="stat-label">در صندوق / موجود</div>
+            <div class="stat-value">${fa(inSafe.length)} فقره</div>
+            <div class="prod-kpi-sub">${fa(sumAmt(inSafe))} تومان</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card">
+          <div class="stat-icon amber">${icon("clock")}</div>
+          <div>
+            <div class="stat-label">سررسید تا ۷ روز آینده</div>
+            <div class="stat-value">${fa(dueSoon.length)} فقره</div>
+            <div class="prod-kpi-sub">${fa(sumAmt(dueSoon))} تومان</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card clickable" onclick="setChkFilter('status','all')">
+          <div class="stat-icon ${overdue.length || bouncedList.length ? "rose" : "emerald"}">${icon("alert-triangle")}</div>
+          <div>
+            <div class="stat-label">سررسیدگذشته / برگشتی</div>
+            <div class="stat-value">${fa(overdue.length + bouncedList.length)} فقره</div>
+            <div class="prod-kpi-sub">برگشتی: ${fa(bouncedList.length)} فقره</div>
+          </div>
+        </div>
+        <div class="prod-kpi-card clickable ${chkFilter.status === "spent" ? "active" : ""}" onclick="setChkFilter('status','spent')">
+          <div class="stat-icon emerald">${icon("send")}</div>
+          <div>
+            <div class="stat-label">خرج‌شده / پاس‌شده</div>
+            <div class="stat-value">${fa(spentList.length)} فقره</div>
+            <div class="prod-kpi-sub">${fa(sumAmt(spentList))} تومان</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card">
+        <div class="card-header">
+          <div class="card-title">${icon("file-text")} مدیریت چک‌ها (${fa(list.length)})</div>
+          <div class="prod-header-actions">
+            <button class="btn btn-sm btn-primary" onclick="openCheckModal('')">${icon("plus")} ثبت چک جدید</button>
+          </div>
+        </div>
+
+        <div class="prod-toolbar">
+          <div class="search-bar" style="min-width:0; width:100%;">
+            ${icon("search")}
+            <input id="search-checks" placeholder="جستجوی شماره چک، صیاد، بانک، صاحب چک، خرج‌شده به..." value="${esc(searchQuery.checks || "")}" oninput="onSearch('checks', this.value)">
+          </div>
+          <select id="chkf-status" onchange="setChkFilter('status', this.value)">
+            <option value="all" ${chkFilter.status === "all" ? "selected" : ""}>همه وضعیت‌ها</option>
+            ${Object.entries(CHECK_STATUS_META).map(([k, v]) => `<option value="${k}" ${chkFilter.status === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}
+          </select>
+          ${isMgr ? `
+            <select id="chkf-branch" onchange="setChkFilter('branch', this.value)">
+              <option value="all" ${chkFilter.branch === "all" ? "selected" : ""}>همه شعبات</option>
+              <option value="gonbad" ${chkFilter.branch === "gonbad" ? "selected" : ""}>گنبدکاووس</option>
+              <option value="minudasht" ${chkFilter.branch === "minudasht" ? "selected" : ""}>مینودشت</option>
+            </select>
+          ` : ""}
+          <select id="chkf-sort" onchange="setChkFilter('sort', this.value)">
+            <option value="due_asc" ${chkFilter.sort === "due_asc" ? "selected" : ""}>نزدیک‌ترین سررسید</option>
+            <option value="due_desc" ${chkFilter.sort === "due_desc" ? "selected" : ""}>دورترین سررسید</option>
+            <option value="amount_desc" ${chkFilter.sort === "amount_desc" ? "selected" : ""}>بیشترین مبلغ</option>
+            <option value="newest" ${chkFilter.sort === "newest" ? "selected" : ""}>جدیدترین ثبت</option>
+          </select>
+        </div>
+
         <div class="table-wrapper">
           <table>
-            <thead><tr><th>نام</th><th>تلفن</th><th>منبع</th><th>علاقه‌مندی</th><th>وضعیت</th><th>شعبه</th><th>عملیات</th></tr></thead>
+            <thead>
+              <tr><th>شماره / عکس</th><th>بانک و صادرکننده</th><th>مبلغ</th><th>سررسید</th><th>وضعیت / خرج‌کرد</th><th>ثبت‌کننده</th><th>عملیات</th></tr>
+            </thead>
             <tbody>
-              ${list.length ? list.map(c => `
-                <tr>
-                  <td><b>${esc(c.name)}</b></td>
-                  <td dir="ltr"><a href="tel:${esc(c.phone)}" style="color:var(--accent); text-decoration:none;">${esc(c.phone)}</a></td>
-                  <td>${esc(c.source)}</td>
-                  <td>${esc(c.interest)}</td>
-                  <td>
-                    <select class="btn-sm" style="width:auto;" onchange="updateCustomerStatus(${jsStr(c.id)}, this.value)">
-                      ${(settings.leadStatuses || []).map(st => `<option value="${esc(st)}" ${c.status === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
-                    </select>
-                  </td>
-                  <td>${esc(c.branch || "-")}</td>
-                  <td><button class="btn btn-sm btn-rose" onclick="deleteDoc('customers', ${jsStr(c.id)})">${icon("trash-2")}</button></td>
-                </tr>
-              `).join("") : `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">موردی یافت نشد.</td></tr>`}
+              ${list.length ? list.map(c => {
+                const sm = CHECK_STATUS_META[c.status || "in_safe"] || CHECK_STATUS_META.in_safe;
+                const isOverdue = (c.status === "in_safe" || c.status === "deposited") && c.dueDate && c.dueDate < today;
+                return `
+                  <tr>
+                    <td>
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        ${c.photoData ? `<img src="${esc(c.photoData)}" class="chk-photo-thumb" onclick="openCheckDetailModal(${jsStr(c.id)})" alt="چک">` : `<span class="badge-tag sky">${icon("file-text")}</span>`}
+                        <div>
+                          <b dir="ltr">${esc(c.checkNo || "-")}</b>
+                          ${c.sayad ? `<div style="font-size:10px; color:var(--text-muted);" dir="ltr">صیاد: ${esc(c.sayad)}</div>` : ""}
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div><b>${esc(c.bank || "-")}</b> · ${esc(c.owner || "-")}</div>
+                      ${c.relatedName ? `<div style="font-size:11px; color:var(--text-muted);">بابت: ${esc(c.relatedName)}</div>` : ""}
+                    </td>
+                    <td><b>${fa(c.amount)}</b> تومان</td>
+                    <td>
+                      <div style="color:${isOverdue ? "var(--rose)" : "inherit"}; font-weight:${isOverdue ? "800" : "600"};">${esc(c.dueJalali || getJalaliDateStr(c.dueDate) || "-")}</div>
+                      ${isOverdue ? `<span class="badge-tag rose" style="font-size:10px;">سررسید گذشته</span>` : ""}
+                    </td>
+                    <td>
+                      <span class="badge-tag ${sm.badge}">${esc(sm.label)}</span>
+                      ${c.spentTo ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">خرج به: <b>${esc(c.spentTo)}</b>${c.spentReason ? ` (${esc(c.spentReason)})` : ""}</div>` : ""}
+                    </td>
+                    <td>
+                      <span class="audit-pill">${icon("user-check")} ${esc(c.recordedBy || "-")}</span>
+                      <div style="font-size:10px; color:var(--text-muted);">${esc(c.branch || "")}</div>
+                    </td>
+                    <td style="white-space:nowrap;">
+                      ${c.status === "in_safe" ? `<button class="btn btn-sm btn-primary" onclick="openSpendCheckModal(${jsStr(c.id)})" title="ثبت خرج‌کرد چک">${icon("send")} خرج</button>` : ""}
+                      <button class="btn btn-sm btn-glass" onclick="openCheckDetailModal(${jsStr(c.id)})" title="مشاهده جزئیات و عکس">${icon("eye")}</button>
+                      <button class="btn btn-sm btn-glass" onclick="openCheckModal(${jsStr(c.id)})" title="ویرایش">${icon("edit-3")}</button>
+                      <button class="btn btn-sm btn-rose" onclick="deleteDoc('checks', ${jsStr(c.id)})" title="حذف">${icon("trash-2")}</button>
+                    </td>
+                  </tr>
+                `;
+              }).join("") : `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">چکی ثبت نشده است.</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>
-
-      <details class="glass-accordion">
-        <summary>
-          <span class="acc-title">${icon("plus")} ثبت مراجع / سرنخ جدید</span>
-          ${icon("chevron-down", "acc-chevron")}
-        </summary>
-        <div class="accordion-body">
-          <div class="form-grid">
-            <div class="form-group"><label>نام مراجع *</label><input id="crm-name"></div>
-            <div class="form-group"><label>تلفن *</label><input id="crm-phone" type="tel" dir="ltr"></div>
-            <div class="form-group"><label>منبع</label><select id="crm-source">${(settings.leadSources || []).map(s => `<option>${esc(s)}</option>`).join("")}</select></div>
-            <div class="form-group"><label>علاقه‌مندی</label><select id="crm-interest">${(settings.instruments || []).map(i => `<option>${esc(i)}</option>`).join("")}</select></div>
-            <div class="form-group"><label>مسئول</label><input id="crm-staff" value="${esc(currentUser.name)}"></div>
-            <div class="form-group"><label>یادداشت</label><input id="crm-note"></div>
-          </div>
-          <button class="btn btn-primary" onclick="addCustomer()">${icon("check")} ثبت مراجع</button>
-        </div>
-      </details>
     `;
   }
 
-  window.addCustomer = async function () {
-    const name = $("crm-name").value.trim();
-    const phone = $("crm-phone").value.trim();
-    if (!name || !phone) return toast("نام و شماره تماس الزامی است.");
-    const branchKey = Store.getActiveBranch() === "all" ? "gonbad" : Store.getActiveBranch();
-    await Store.api("POST", "/c/customers", {
-      name, phone, source: $("crm-source").value, interest: $("crm-interest").value,
-      staff: $("crm-staff").value.trim(), note: $("crm-note").value.trim(),
-      status: "جدید", branchKey, branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس"
-    });
-    toast("سرنخ ثبت شد.");
-    loadData();
+  window.setChkFilter = function (k, v) {
+    chkFilter[k] = v;
+    renderMainOnly();
   };
 
-  window.updateCustomerStatus = async function (id, status) {
-    await Store.api("PATCH", `/c/customers/${id}`, { status });
-    toast("وضعیت به‌روزرسانی شد.");
+  window.openCheckModal = function (id) {
+    const isEdit = Boolean(id);
+    const c = isEdit ? (cache.checks || []).find(x => x.id === id) : null;
+    if (isEdit && !c) return;
+    pendingCheckPhoto = c?.photoData || "";
+    const defBranch = c ? (c.branchKey || "gonbad") : (Store.getActiveBranch() === "minudasht" ? "minudasht" : "gonbad");
+    const defStatus = c?.status || "in_safe";
+
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:680px;">
+          <div class="modal-header">
+            <h3>${icon(isEdit ? "edit-3" : "plus", "icon-neon")} ${isEdit ? `ویرایش چک ${esc(c.checkNo)}` : "ثبت چک جدید"}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label>شماره چک *</label><input id="chk-no" dir="ltr" value="${esc(c?.checkNo || "")}" placeholder="مثلاً 654321"></div>
+            <div class="form-group"><label>شناسه صیاد (۱۶ رقم)</label><input id="chk-sayad" dir="ltr" maxlength="16" value="${esc(c?.sayad || "")}" placeholder="۱۶ رقم روی چک"></div>
+            <div class="form-group"><label>نام بانک *</label><input id="chk-bank" value="${esc(c?.bank || "")}" placeholder="مثلاً: ملی / ملت / صادرات"></div>
+            <div class="form-group"><label>صاحب / صادرکننده چک *</label><input id="chk-owner" value="${esc(c?.owner || "")}" placeholder="نام کامل صادرکننده"></div>
+            <div class="form-group"><label>مبلغ چک (تومان) *</label><input id="chk-amount" type="number" min="0" value="${Number(c?.amount) || ""}"></div>
+            <div class="form-group"><label>تاریخ سررسید (شمسی) *</label><input id="chk-due" dir="ltr" value="${esc(c?.dueJalali || (c?.dueDate ? getJalaliDateStr(c.dueDate).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)) : ""))}" placeholder="1405/11/15"></div>
+            <div class="form-group"><label>بابت / نام مشتری یا هنرجو</label><input id="chk-related" value="${esc(c?.relatedName || "")}" placeholder="مثلاً: فروش گیتار یاماها به آقای نادری"></div>
+            <div class="form-group">
+              <label>شعبه</label>
+              <select id="chk-branch">
+                <option value="gonbad" ${defBranch === "gonbad" ? "selected" : ""}>گنبدکاووس</option>
+                <option value="minudasht" ${defBranch === "minudasht" ? "selected" : ""}>مینودشت</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>وضعیت چک</label>
+              <select id="chk-status">
+                ${Object.entries(CHECK_STATUS_META).map(([k, v]) => `<option value="${k}" ${defStatus === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group"><label>توضیحات</label><input id="chk-note" value="${esc(c?.note || "")}" placeholder="یادداشت دلخواه"></div>
+          </div>
+
+          <div class="chk-photo-box" style="margin-bottom:14px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+              <label class="btn btn-sm btn-glass" style="cursor:pointer;">
+                ${icon("camera")} ${pendingCheckPhoto ? "تعویض عکس چک" : "انتخاب / عکس گرفتن از چک"}
+                <input type="file" accept="image/*" style="display:none;" onchange="handleCheckPhotoInput(event, 'chk-photo-prev')">
+              </label>
+              ${pendingCheckPhoto ? `<button type="button" class="btn btn-sm btn-rose" onclick="clearPendingCheckPhoto('chk-photo-prev')">${icon("trash-2")} حذف عکس</button>` : ""}
+            </div>
+            <img id="chk-photo-prev" class="chk-photo-preview" src="${esc(pendingCheckPhoto)}" style="${pendingCheckPhoto ? "" : "display:none;"}" alt="پیش‌نمایش چک">
+          </div>
+
+          <button class="btn btn-primary" style="width:100%;" onclick="saveCheckModal(${jsStr(id || "")})">${icon("check")} ${isEdit ? "ذخیره تغییرات چک" : "ثبت چک"}</button>
+        </div>
+      </div>
+    `;
+  };
+
+  window.clearPendingCheckPhoto = function (previewId) {
+    pendingCheckPhoto = "";
+    const img = $(previewId);
+    if (img) { img.src = ""; img.style.display = "none"; }
+  };
+
+  window.saveCheckModal = async function (id) {
+    const isEdit = Boolean(id);
+    const checkNo = ($("chk-no")?.value || "").trim();
+    const bank = ($("chk-bank")?.value || "").trim();
+    const owner = ($("chk-owner")?.value || "").trim();
+    const amount = Math.round(Number($("chk-amount")?.value) || 0);
+    const dueJ = ($("chk-due")?.value || "").trim();
+    const dueIso = jalaliInputToIso(dueJ);
+    if (!checkNo || !bank || !owner || amount <= 0 || !dueIso) {
+      return toast("شماره چک، بانک، صاحب چک، مبلغ و تاریخ سررسید شمسی معتبر الزامی است.");
+    }
+    const branchKey = $("chk-branch")?.value || "gonbad";
+    const payload = {
+      checkNo,
+      sayad: toLatinDigits(($("chk-sayad")?.value || "").trim()).replace(/\D/g, ""),
+      bank,
+      owner,
+      amount,
+      dueDate: dueIso,
+      dueJalali: toLatinDigits(dueJ),
+      relatedName: ($("chk-related")?.value || "").trim(),
+      status: $("chk-status")?.value || "in_safe",
+      note: ($("chk-note")?.value || "").trim(),
+      photoData: pendingCheckPhoto || "",
+      branchKey,
+      branch: branchKey === "minudasht" ? "مینودشت" : "گنبدکاووس",
+      updatedBy: currentUser.name
+    };
+    try {
+      if (isEdit) {
+        await Store.api("PATCH", `/c/checks/${id}`, payload);
+        toast("اطلاعات چک به‌روزرسانی شد.");
+      } else {
+        payload.recordedBy = currentUser.name;
+        payload.recordedByUser = currentUser.username;
+        await Store.api("POST", "/c/checks", payload);
+        toast("چک جدید ثبت شد.");
+      }
+      pendingCheckPhoto = "";
+      closeModal();
+      await loadData();
+    } catch (err) {
+      toast("خطا در ذخیره چک: " + (err.message || "مطمئن شوید api.php جدید روی سرور آپلود شده است."));
+    }
+  };
+
+  window.openSpendCheckModal = function (id) {
+    const c = (cache.checks || []).find(x => x.id === id);
+    if (!c) return;
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:520px;">
+          <div class="modal-header">
+            <h3>${icon("send", "icon-neon")} ثبت خرج‌کرد چک ${esc(c.checkNo)}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px;">
+            مبلغ: <b>${fa(c.amount)} تومان</b> · بانک: <b>${esc(c.bank)}</b> · سررسید: <b>${esc(c.dueJalali || getJalaliDateStr(c.dueDate))}</b>
+          </div>
+          <div class="form-grid">
+            <div class="form-group" style="grid-column:1/-1;"><label>به چه کسی / کدام شرکت خرج شد؟ *</label><input id="sp-to" value="${esc(c.spentTo || "")}" placeholder="مثلاً: شرکت واردات ساز / آقای رضایی / موجر"></div>
+            <div class="form-group" style="grid-column:1/-1;"><label>بابت چی خرج شد؟ *</label><input id="sp-reason" value="${esc(c.spentReason || "")}" placeholder="مثلاً: خرید ۵ عدد گیتار یاماها / اجاره شعبه"></div>
+            <div class="form-group"><label>تاریخ خرج‌کرد (شمسی)</label><input id="sp-date" dir="ltr" value="${esc(getJalaliDateStr(todayIso()).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)))}"></div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" onclick="submitSpendCheck(${jsStr(id)})">${icon("check")} ثبت خرج‌کرد چک</button>
+        </div>
+      </div>
+    `;
+  };
+
+  window.submitSpendCheck = async function (id) {
+    const spentTo = ($("sp-to")?.value || "").trim();
+    const spentReason = ($("sp-reason")?.value || "").trim();
+    if (!spentTo || !spentReason) return toast("مشخص کردن گیرنده و علت خرج‌کرد الزامی است.");
+    const spDateJ = ($("sp-date")?.value || "").trim();
+    await Store.api("PATCH", `/c/checks/${id}`, {
+      status: "spent",
+      spentTo,
+      spentReason,
+      spentDate: jalaliInputToIso(spDateJ) || todayIso(),
+      spentDateJalali: toLatinDigits(spDateJ),
+      spentBy: currentUser.name,
+      spentByUser: currentUser.username
+    });
+    closeModal();
+    toast("خرج‌کرد چک ثبت شد.");
+    await loadData();
+  };
+
+  window.openCheckDetailModal = function (id) {
+    const c = (cache.checks || []).find(x => x.id === id);
+    if (!c) return;
+    const sm = CHECK_STATUS_META[c.status || "in_safe"] || CHECK_STATUS_META.in_safe;
+    $("modal-container").innerHTML = `
+      <div class="modal-overlay" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width:650px;">
+          <div class="modal-header">
+            <h3>${icon("file-text", "icon-neon")} جزئیات چک ${esc(c.checkNo)}</h3>
+            <button class="icon-btn" onclick="closeModal()">${icon("x")}</button>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <b style="font-size:16px;">${fa(c.amount)} تومان</b>
+            <span class="badge-tag ${sm.badge}">${esc(sm.label)}</span>
+          </div>
+          <div class="form-grid" style="font-size:12.5px;">
+            <div><b>شماره چک:</b> <span dir="ltr">${esc(c.checkNo)}</span></div>
+            <div><b>شناسه صیاد:</b> <span dir="ltr">${esc(c.sayad || "-")}</span></div>
+            <div><b>بانک:</b> ${esc(c.bank || "-")}</div>
+            <div><b>صاحب چک:</b> ${esc(c.owner || "-")}</div>
+            <div><b>سررسید:</b> ${esc(c.dueJalali || getJalaliDateStr(c.dueDate) || "-")}</div>
+            <div><b>شعبه:</b> ${esc(c.branch || "-")}</div>
+            <div><b>بابت:</b> ${esc(c.relatedName || "-")}</div>
+            <div><b>ثبت‌کننده:</b> ${esc(c.recordedBy || "-")}</div>
+            ${c.note ? `<div style="grid-column:1/-1;"><b>یادداشت:</b> ${esc(c.note)}</div>` : ""}
+          </div>
+          ${c.spentTo ? `
+            <div style="margin-top:12px; padding:11px 13px; border-radius:var(--radius-md); background:var(--amber-soft); border:1px solid rgba(217,119,6,0.28); font-size:12.5px;">
+              <b>اطلاعات خرج‌کرد چک:</b><br>
+              خرج‌شده به: <b>${esc(c.spentTo)}</b> · بابت: <b>${esc(c.spentReason || "-")}</b><br>
+              تاریخ: ${esc(c.spentDateJalali || getJalaliDateStr(c.spentDate) || "-")} · ثبت توسط: ${esc(c.spentBy || "-")}
+            </div>
+          ` : ""}
+          ${c.photoData ? `
+            <div style="margin-top:14px; text-align:center;">
+              <img src="${esc(c.photoData)}" style="max-width:100%; border-radius:var(--radius-md); border:1px solid var(--glass-border);" alt="تصویر چک">
+            </div>
+          ` : `<div style="margin-top:12px; padding:12px; border-radius:var(--radius-sm); background:var(--glass-bg-subtle); text-align:center; color:var(--text-muted); font-size:12px;">عکسی برای این چک ثبت نشده است.</div>`}
+          <div style="display:flex; gap:8px; margin-top:14px;">
+            ${c.status === "in_safe" ? `<button class="btn btn-primary" style="flex:1;" onclick="openSpendCheckModal(${jsStr(c.id)})">${icon("send")} ثبت خرج‌کرد</button>` : ""}
+            <button class="btn btn-glass" style="flex:1;" onclick="openCheckModal(${jsStr(c.id)})">${icon("edit-3")} ویرایش</button>
+          </div>
+        </div>
+      </div>
+    `;
   };
 
   /* ------------------- ۸. مالی و محاسبه جلسات و تسویه ماهانه اساتید ------------------- */
@@ -2977,12 +4117,19 @@
     const myAtt = monthAtt.filter(a => clsIds.has(a.cid) || (stuMap.get(a.sid) && clsIds.has(stuMap.get(a.sid).cid)));
 
     let autoGross = 0;
+    const payByStu = new Map();
+    cache.payments.filter(p => p.month === monthKey).forEach(p => payByStu.set(p.sid, p));
     myAtt.forEach(a => {
       const s = stuMap.get(a.sid) || {};
       const k = clsMap.get(a.cid || s.cid) || {};
-      const spm = Math.max(1, +k.sessions || +settings.sessionsPerMonth || 4);
-      const fee = +s.fee || +k.fee || 0;
-      autoGross += Math.round(fee / spm);
+      const pay = payByStu.get(a.sid);
+      if (pay && +pay.sessionsCount > 0 && +pay.amount > 0) {
+        autoGross += Math.round(+pay.amount / +pay.sessionsCount);
+      } else {
+        const spm = Math.max(1, +k.sessions || +settings.sessionsPerMonth || 4);
+        const fee = +s.fee || +k.fee || 0;
+        autoGross += Math.round(fee / spm);
+      }
     });
     const autoCount = myAtt.length;
     const override = (cache.settlements || []).find(x => x.tid === t.id && x.month === monthKey);
@@ -3177,20 +4324,25 @@
       byStudent.get(key).count++;
     });
 
+    const payByStu = new Map();
+    cache.payments.filter(x => x.month === selectedMonth).forEach(x => payByStu.set(x.sid, x));
+
     const rowsHtml = Array.from(byStudent.values()).map(item => {
       const s = p.stuMap.get(item.sid) || {};
       const k = p.clsMap.get(item.cid || s.cid) || {};
-      const spm = Math.max(1, +k.sessions || +settings.sessionsPerMonth || 4);
-      const fee = +s.fee || +k.fee || 0;
-      const rate = Math.round(fee / spm);
+      const pay = payByStu.get(item.sid);
+      const spm = (pay && +pay.sessionsCount > 0) ? +pay.sessionsCount : Math.max(1, +k.sessions || +settings.sessionsPerMonth || 4);
+      const rate = (pay && +pay.sessionsCount > 0 && +pay.amount > 0)
+        ? Math.round(+pay.amount / +pay.sessionsCount)
+        : Math.round((+s.fee || +k.fee || 0) / spm);
       const gross = rate * item.count;
       const tShare = Math.round(gross * p.pct / 100);
       const aShare = gross - tShare;
       return `<tr>
-        <td><b>${esc(s.name || "هنرجو")}</b></td>
+        <td><b>${esc(s.name || "هنرجو")}</b>${pay && +pay.sessionsCount < (+k.sessions || 4) ? ` <span class="badge-tag amber" style="font-size:10px;">وسط ماه (${fa(pay.sessionsCount)} جلسه)</span>` : ""}</td>
         <td>${esc(k.name || "-")}</td>
         <td>${fa(rate)} تومان</td>
-        <td>${fa(item.count)} جلسه</td>
+        <td>${fa(item.count)} از ${fa(spm)} جلسه</td>
         <td>${fa(gross)} تومان</td>
         <td style="color:var(--emerald);"><b>${fa(tShare)} تومان</b></td>
         <td style="color:var(--accent);"><b>${fa(aShare)} تومان</b></td>
@@ -3512,6 +4664,7 @@
   };
 
   function renderSettings(container) {
+    const autoRel = Number(settings.slotAutoReleaseDays) || 0;
     container.innerHTML = `
       <div class="glass-card">
         <div class="card-header"><div class="card-title">${icon("settings")} تنظیمات مجموعه</div></div>
@@ -3520,18 +4673,68 @@
           <div class="form-group"><label>نام کوتاه</label><input id="set-short" value="${esc(settings.shortName || "")}"></div>
           <div class="form-group"><label>نام مدیر</label><input id="set-mgr" value="${esc(settings.managerName || "")}"></div>
           <div class="form-group"><label>تلفن مرکزی</label><input id="set-phone" dir="ltr" value="${esc(settings.phone || "")}"></div>
+          <div class="form-group">
+            <label>آزادسازی خودکار رزروهای سایت پس از (روز)</label>
+            <input id="set-auto-rel" type="number" min="0" value="${autoRel}" placeholder="0 = غیرفعال (مثلاً 30 روز)">
+          </div>
         </div>
         <button class="btn btn-primary" onclick="saveGeneralSettings()">${icon("check")} ذخیره تنظیمات</button>
       </div>
+
+      <div class="glass-card">
+        <div class="card-header"><div class="card-title">${icon("refresh-cw")} آزادسازی رزروهای ماه گذشته در سایت</div></div>
+        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px; line-height:1.8;">
+          با این ابزار می‌توانید ساعت‌های رزروشده قدیمی را در سایت آزاد کنید تا در ماه جدید هنرجویان دوباره امکان رزرو داشته باشند.
+          <b>پرونده هنرجویان و سوابق پرداخت/حضور و غیاب حذف نمی‌شود.</b>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>آزادسازی رزروهای قدیمی‌تر از (روز قبل)</label>
+            <input id="rel-days" type="number" min="0" value="30">
+          </div>
+          <div class="form-group">
+            <label>شامل رزروهای دستی؟</label>
+            <select id="rel-manual">
+              <option value="1">بله، رزروهای دستی هم آزاد شوند</option>
+              <option value="0">خیر، فقط رزروهای سایت</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-glass" onclick="previewOrReleaseSlots(true)">${icon("eye")} بررسی تعداد رزروهای قابل آزادسازی</button>
+          <button class="btn btn-rose" onclick="previewOrReleaseSlots(false)">${icon("refresh-cw")} آزادسازی نهایی ساعت‌ها در سایت</button>
+        </div>
+        <div id="rel-result" style="margin-top:10px; font-size:12.5px;"></div>
+      </div>
     `;
   }
+
+  window.previewOrReleaseSlots = async function (dryRun) {
+    const olderThanDays = Math.max(0, +($("rel-days")?.value || 0));
+    const includeManual = ($("rel-manual")?.value || "1") === "1";
+    const box = $("rel-result");
+    if (!dryRun && !confirm(`آیا مطمئن هستید که تمام رزروهای قدیمی‌تر از ${fa(olderThanDays)} روز در سایت آزاد شوند؟`)) return;
+    try {
+      const res = await Store.api("POST", "/slots/release", { olderThanDays, includeManual, includePaid: true, dryRun });
+      if (dryRun) {
+        if (box) box.innerHTML = `<span class="badge-tag sky">تعداد ${fa(res.count || 0)} رزرو قدیمی‌تر از ${fa(olderThanDays)} روز قابل آزادسازی است.</span>`;
+      } else {
+        if (box) box.innerHTML = `<span class="badge-tag emerald">${fa(res.released || 0)} رزرو در سایت با موفقیت آزاد شد.</span>`;
+        toast(`${fa(res.released || 0)} رزرو آزاد شد.`);
+        await loadData();
+      }
+    } catch (err) {
+      toast("خطا در ارتباط با سرور: " + (err.message || "مطمئن شوید api.php جدید روی سرور آپلود شده است."));
+    }
+  };
 
   window.saveGeneralSettings = async function () {
     await Store.saveSettings({
       academyName: $("set-name").value.trim(),
       shortName: $("set-short").value.trim(),
       managerName: $("set-mgr").value.trim(),
-      phone: $("set-phone").value.trim()
+      phone: $("set-phone").value.trim(),
+      slotAutoReleaseDays: Math.max(0, Math.round(+($("set-auto-rel")?.value || 0)))
     });
     settings = Store.getSettings();
     toast("تنظیمات ذخیره شد.");

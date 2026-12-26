@@ -12,7 +12,7 @@ use crate::jalali::{
 use crate::models::{CreateUserRequest, SlotInfo, UpdateUserRequest, UserPublic};
 use crate::seed::default_settings;
 
-const COLS: [&str; 9] = [
+const COLS: [&str; 10] = [
     "customers",
     "sales",
     "products",
@@ -22,6 +22,7 @@ const COLS: [&str; 9] = [
     "payments",
     "attendance",
     "settlements",
+    "checks",
 ];
 
 #[derive(Default)]
@@ -86,13 +87,19 @@ impl AppService {
         {
             return true;
         }
+        if col == "checks"
+            && (user.permissions.iter().any(|p| p == "finance")
+                || user.permissions.iter().any(|p| p == "sales"))
+        {
+            return true;
+        }
         let needed = match col {
             "customers" => "crm",
             "sales" | "products" => "sales",
             "teachers" => "teachers",
             "classes" => "classes",
             "students" => "students",
-            "payments" => "finance",
+            "payments" | "checks" => "finance",
             "attendance" => "attendance",
             "settlements" => "settlement",
             _ => return false,
@@ -687,6 +694,9 @@ impl AppService {
             if !obj.contains_key("status") {
                 obj.insert("status".to_string(), Value::String("paid".to_string()));
             }
+            if !obj.contains_key("active") {
+                obj.insert("active".to_string(), json!(true));
+            }
             Self::sync_student_code(&mut obj);
         } else if col == "classes" {
             Self::enrich_class_fields(&mut obj);
@@ -1029,6 +1039,19 @@ impl AppService {
                                 && a.get("status").and_then(|v| v.as_str()) == Some("حاضر")
                         })
                         .count();
+                    let pay = payments.iter().find(|p| {
+                        p.get("sid").and_then(|v| v.as_str()) == Some(sid)
+                            && p.get("month").and_then(|v| v.as_str()) == Some(m.as_str())
+                    });
+                    if let Some(p) = pay {
+                        let sc = p.get("sessionsCount").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                        let amt = p.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        if sc > 0 && amt > 0.0 {
+                            let ratio = (present.min(sc) as f64) / (sc as f64);
+                            share_sum += ratio * amt * pct / 100.0;
+                            continue;
+                        }
+                    }
                     let ratio = (present.min(4) as f64) / 4.0;
                     let fee = u.get("fee").and_then(|v| v.as_f64()).unwrap_or(0.0);
                     share_sum += ratio * fee * pct / 100.0;
@@ -1646,6 +1669,61 @@ mod tests {
         let list3 = svc.col_list("students", Some("all")).unwrap();
         let promoted = list3.iter().find(|s| s.get("id").and_then(|v| v.as_str()) == Some(pre_id)).unwrap();
         assert_eq!(promoted.get("code").and_then(|v| v.as_str()), Some("2049876543"));
+    }
+
+    #[test]
+    fn test_checks_permissions_and_midmonth_share() {
+        let svc = test_service();
+        svc.login("hasti", "hasti123456").unwrap();
+        let chk = svc.col_create(
+            "checks",
+            Some("minudasht"),
+            json!({
+                "checkNo": "123456",
+                "bank": "ملت",
+                "amount": 2500000,
+                "status": "in_safe",
+                "dueDate": "2027-01-15"
+            }),
+        );
+        assert!(chk.is_ok());
+
+        // یاسین دسترسی مالی/فروش ندارد، پس چک‌ها را نباید ببیند
+        svc.login("yasin", "yasin123456").unwrap();
+        assert!(svc.col_list("checks", None).is_err());
+
+        // ثبت پرداخت وسط ماه (۲ جلسه، ۱,۱۰۰,۰۰۰) و ۲ حضور → سهم کامل ۵۰٪ استاد از ۱,۱۰۰,۰۰۰ = ۵۵۰,۰۰۰
+        svc.login("amiri", "amiri123456").unwrap();
+        let stu_id = svc.col_create(
+            "students",
+            Some("minudasht"),
+            json!({
+                "name": "هنرجوی وسط ماه",
+                "nid": "2031234567",
+                "cid": "k_piano_minudasht",
+                "fee": 2200000,
+                "status": "paid"
+            }),
+        ).unwrap()["id"].as_str().unwrap().to_string();
+        svc.col_create(
+            "payments",
+            Some("minudasht"),
+            json!({ "sid": stu_id, "month": "1405-06", "amount": 1100000, "sessionsCount": 2, "date": "2026-08-25" }),
+        ).unwrap();
+        svc.col_create(
+            "attendance",
+            Some("minudasht"),
+            json!({ "sid": stu_id, "cid": "k_piano_minudasht", "date": "2026-08-25", "status": "حاضر" }),
+        ).unwrap();
+        svc.col_create(
+            "attendance",
+            Some("minudasht"),
+            json!({ "sid": stu_id, "cid": "k_piano_minudasht", "date": "2026-09-01", "status": "حاضر" }),
+        ).unwrap();
+        let sum = svc.summary().unwrap();
+        let teachers = sum["minudasht"]["months"]["1405-06"]["teachers"].as_array().unwrap();
+        let mahsa = teachers.iter().find(|t| t["id"] == "t_mahsa").unwrap();
+        assert_eq!(mahsa["share"].as_i64(), Some(550000));
     }
 
     #[test]

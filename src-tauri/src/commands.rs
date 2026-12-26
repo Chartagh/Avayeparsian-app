@@ -100,6 +100,21 @@ pub async fn cmd_slots(state: State<'_, RemoteApi>, cid: String) -> Result<Value
 }
 
 #[tauri::command]
+pub async fn cmd_release_slots(
+    state: State<'_, RemoteApi>,
+    payload: Value,
+) -> Result<Value, String> {
+    state
+        .request(Method::POST, "slots/release", Some(payload))
+        .await
+}
+
+#[tauri::command]
+pub async fn cmd_staff_list(state: State<'_, RemoteApi>) -> Result<Value, String> {
+    state.request(Method::GET, "staff-list", None).await
+}
+
+#[tauri::command]
 pub async fn cmd_import_rows(
     state: State<'_, RemoteApi>,
     col: String,

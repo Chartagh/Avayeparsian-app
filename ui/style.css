@@ -1695,6 +1695,163 @@ tr:hover td {
   }
 }
 
+/* ==================== مدیریت چک‌ها، CRM پیشرفته، شهریه ماهانه و حضور و غیاب ==================== */
+.chk-photo-box {
+  border: 1.5px dashed var(--glass-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  text-align: center;
+  background: var(--glass-bg-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.chk-photo-preview {
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  object-fit: contain;
+  cursor: pointer;
+}
+
+.chk-photo-thumb {
+  width: 44px;
+  height: 30px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--glass-border-subtle);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.crm-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.crm-card {
+  background: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+}
+
+.crm-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 4px 16px var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.crm-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.crm-detail-highlight {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border-subtle);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text);
+}
+
+.crm-call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 700;
+  direction: ltr;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+}
+
+.crm-call-btn:hover {
+  background: var(--emerald);
+  color: #fff;
+}
+
+.crm-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.crm-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.crm-timeline-item {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--glass-bg-subtle);
+  border-right: 3px solid var(--accent);
+  border-top: 1px solid var(--glass-border-subtle);
+  border-left: 1px solid var(--glass-border-subtle);
+  border-bottom: 1px solid var(--glass-border-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.filter-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--glass-border-subtle);
+  background: var(--glass-bg-strong);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.16s ease;
+}
+
+.filter-toggle-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.audit-pill {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.stu-inactive-row {
+  opacity: 0.65;
+}
+
 @media print {
   .app-header, .app-drawer, .drawer-backdrop, .ambient-bg, .no-print {
     display: none !important;

@@ -1,6 +1,6 @@
 [package]
 name = "avaye-parsian"
-version = "0.7.0"
+version = "0.8.0"
 description = "سامانه جامع مدیریت آموزشگاه موسیقی و فروشگاه ساز امیری (آوای پارسیان)"
 authors = ["Amiri Music"]
 edition = "2021"

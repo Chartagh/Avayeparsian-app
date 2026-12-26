@@ -145,8 +145,14 @@ const Store = (() => {
         return await tauriInvoke("cmd_summary");
       }
       if (action === "slots") {
+        if (parts[1] === "release" && upperMethod === "POST") {
+          return await tauriInvoke("cmd_release_slots", { payload: payload || {} });
+        }
         const cid = params.get("cid") || "";
         return await tauriInvoke("cmd_slots", { cid });
+      }
+      if (action === "staff-list") {
+        return await tauriInvoke("cmd_staff_list");
       }
       if (action === "import" && parts[1]) {
         return await tauriInvoke("cmd_import_rows", { col: parts[1], rows: (payload && payload.rows) || [] });
